@@ -13,7 +13,7 @@ presets come in six families:
 
 - iPhone, such as iPhone 18 Pro (402 × 874) and iPhone SE (375 × 667)
 - Pixel, such as Pixel 10 (412 × 924)
-- Galaxy Z Fold 8 (476 × 752, open 980 × 740), Galaxy Z Fold 7, and Galaxy Z Flip 8 (422 × 466, open 412 × 960)
+- Galaxy Z Fold 8 (476 × 752, open 980 × 732), Galaxy Z Fold 7, and Galaxy Z Flip 8 (422 × 466, open 412 × 960)
 - iPad, such as iPad mini (744 × 1133)
 - MacBook Air 13 (1470 × 956)
 - laptop (1366 × 768) and desktop (1920 × 1080)
@@ -28,7 +28,7 @@ platform, such as `pixel` or `tablet`.
 ## mocks, bezels and the phone's browser
 
 a phone or tablet comes up in a mock of its body: the glass, the island or
-punch hole, the buttons. every iPhone and Pixel wears its maker's own bezel.
+punch hole, the buttons. every iPhone, Pixel and Galaxy wears its own bezel.
 the mock switch in the device editor turns it off.
 
 a phone also shows the page in its browser: Safari's bars on an iPhone,

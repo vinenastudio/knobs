@@ -1,4 +1,5 @@
 import type { KnobsState } from "../types";
+import { deviceOf } from "./devices";
 import { type Identity, identityOf, patchedAs, patchWindow, stale } from "./identity";
 import { handing } from "./native";
 import { keep } from "./scrollkeep";
@@ -185,7 +186,18 @@ function onHide(event: PageTransitionEvent): void {
 
 /** Keep the knobs, and reload the frame if its page loaded as another device. */
 export function knobs(state: KnobsState): void {
+  const prev = latest;
   latest = state;
+  if (
+    identity &&
+    prev &&
+    prev.device === state.device &&
+    prev.posture !== state.posture &&
+    deviceOf(state.device)?.postures
+  ) {
+    // Folding a device updates its dpr live via zoom so the 3D fold never reloads mid-animation.
+    identity = { ...identity, dpr: state.dpr };
+  }
   follow();
 }
 

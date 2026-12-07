@@ -1,5 +1,5 @@
 import type { KnobsState } from "../types";
-import { deviceOf, formOf } from "./devices";
+import { deviceOf, foldOrientation, formOf } from "./devices";
 import { type Framing, needsFrame } from "./frame";
 import type { Rect } from "./mock";
 
@@ -285,12 +285,16 @@ export function turnOf(from: string, to: string): number {
 
 /**
  * Does going from one shape to the other fold a foldable open or shut? Its
- * hinge stays where it is, so the screen it goes to is held the other way.
+ * hinge stays where it is, so the screen it goes to lands in its fold orientation.
  */
 export function folds(from: string, to: string): boolean {
   const [device, held, posture] = from.split("|");
   const [next, now, after] = to.split("|");
-  return Boolean(posture && after) && device === next && posture !== after && held !== now;
+  if (!device || !held || !now || !posture || !after || device !== next || posture === after) return false;
+  const fromForm = formOf(device, posture === "open" ? "open" : "closed");
+  const toForm = formOf(device, after === "open" ? "open" : "closed");
+  if (!fromForm || !toForm) return false;
+  return now === foldOrientation(fromForm, toForm, held === "landscape" ? "landscape" : "portrait");
 }
 
 /**

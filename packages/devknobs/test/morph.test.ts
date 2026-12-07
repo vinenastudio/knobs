@@ -278,6 +278,15 @@ describe("what moves", () => {
     expect(folds("iphone-duo|landscape|closed", "iphone-duo|portrait|open")).toBe(true);
     expect(folds("iphone-duo|portrait|open", "iphone-duo|landscape|closed")).toBe(true);
     expect(folds("iphone-18-pro|portrait", "iphone-18-pro|landscape")).toBe(false);
+    // Galaxy foldables: Z Fold 8 flips orientation on fold; Z Fold 7 and Z Flip 8 keep it.
+    expect(folds("galaxy-z-fold-8|portrait|closed", "galaxy-z-fold-8|landscape|open")).toBe(true);
+    expect(folds("galaxy-z-fold-8|landscape|open", "galaxy-z-fold-8|portrait|closed")).toBe(true);
+    expect(folds("galaxy-z-fold-7|portrait|closed", "galaxy-z-fold-7|portrait|open")).toBe(true);
+    expect(folds("galaxy-z-fold-7|portrait|open", "galaxy-z-fold-7|portrait|closed")).toBe(true);
+    expect(folds("galaxy-z-fold-7|landscape|closed", "galaxy-z-fold-7|landscape|open")).toBe(true);
+    expect(folds("galaxy-z-flip-8|portrait|closed", "galaxy-z-flip-8|portrait|open")).toBe(true);
+    expect(folds("galaxy-z-flip-8|portrait|open", "galaxy-z-flip-8|portrait|closed")).toBe(true);
+    expect(folds("galaxy-z-flip-8|landscape|closed", "galaxy-z-flip-8|landscape|open")).toBe(true);
   });
 
   test("moves for a device that comes, goes, changes or turns", () => {

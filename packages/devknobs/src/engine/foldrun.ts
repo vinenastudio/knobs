@@ -862,10 +862,12 @@ export function foldDevice(
   const horizontal = deviceOf(from.device)?.hinge === "horizontal";
   const closedPortrait = (opening ? from : value).orientation === "portrait";
   const across = horizontal ? !closedPortrait : closedPortrait;
-  // The cover held across turned clockwise, the other way from the frames: laid out turned over.
+  // A clamshell folds its top half down over its bottom half (hinge on the closed
+  // cover's top), and a clockwise book cover held across has its hinge on top too:
+  // both lay out turned half round so the hinge sits on the top edge in view.
   const { letterbox } = scene;
   const flip =
-    !across && !horizontal && formOf(from.device, "closed")?.clockwise === true
+    !across && (horizontal || formOf(from.device, "closed")?.clockwise === true)
       ? { width: letterbox.clientWidth, height: letterbox.clientHeight }
       : null;
   const turn = (face: Face) => (flip ? flipFace(face, flip) : face);

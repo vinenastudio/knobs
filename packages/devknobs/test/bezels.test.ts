@@ -40,11 +40,11 @@ afterEach(() => {
 });
 
 describe("BEZELS", () => {
-  test("every iPhone and every Pixel has an image, and nothing else does", () => {
-    const ids = SCREENS.filter((device) => /^(iphone|pixel)-/.test(device.id));
+  test("every iPhone, Pixel and Galaxy has an image, and nothing else does", () => {
+    const ids = SCREENS.filter((device) => /^(iphone|pixel|galaxy)-/.test(device.id));
     expect(Object.keys(BEZELS).sort()).toEqual(ids.map((device) => device.id).sort());
-    expect(SHOTS).toHaveLength(21);
-    expect(new Set(SHOTS.map(([, , shot]) => shot.file)).size).toBe(21);
+    expect(SHOTS).toHaveLength(27);
+    expect(new Set(SHOTS.map(([, , shot]) => shot.file)).size).toBe(27);
   });
 
   test("each opening is its device's screen at the image's density, never stretched", () => {

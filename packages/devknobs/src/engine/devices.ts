@@ -285,7 +285,7 @@ export const DEVICES: readonly DevicePreset[] = [
       open: {
         id: "galaxy-z-fold-8-open",
         label: "Galaxy Z Fold 8 (open)",
-        width: 740,
+        width: 732,
         height: 980,
         dpr: 2.5,
         usual: "landscape",
@@ -326,7 +326,7 @@ export const DEVICES: readonly DevicePreset[] = [
     aliases: ["samsung"],
     hinge: "horizontal",
     postures: {
-      closed: { id: "galaxy-z-flip-8-closed", label: "Galaxy Z Flip 8 (closed)", clockwise: true },
+      closed: { id: "galaxy-z-flip-8-closed", label: "Galaxy Z Flip 8 (closed)" },
       open: {
         id: "galaxy-z-flip-8-open",
         label: "Galaxy Z Flip 8 (open)",

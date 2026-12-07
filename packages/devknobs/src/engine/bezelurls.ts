@@ -227,6 +227,18 @@ export const BEZEL_URLS: Record<string, () => string> = {
     new URL("./bezels/duo-fold/still-179.webp", import.meta.url).href,
   "duo-fold/still-180.webp": () =>
     new URL("./bezels/duo-fold/still-180.webp", import.meta.url).href,
+  "galaxy-z-flip-8-closed.webp": () =>
+    new URL("./bezels/galaxy-z-flip-8-closed.webp", import.meta.url).href,
+  "galaxy-z-flip-8-open.webp": () =>
+    new URL("./bezels/galaxy-z-flip-8-open.webp", import.meta.url).href,
+  "galaxy-z-fold-7-closed.webp": () =>
+    new URL("./bezels/galaxy-z-fold-7-closed.webp", import.meta.url).href,
+  "galaxy-z-fold-7-open.webp": () =>
+    new URL("./bezels/galaxy-z-fold-7-open.webp", import.meta.url).href,
+  "galaxy-z-fold-8-closed.webp": () =>
+    new URL("./bezels/galaxy-z-fold-8-closed.webp", import.meta.url).href,
+  "galaxy-z-fold-8-open.webp": () =>
+    new URL("./bezels/galaxy-z-fold-8-open.webp", import.meta.url).href,
   "iphone-16-plus.webp": () => new URL("./bezels/iphone-16-plus.webp", import.meta.url).href,
   "iphone-16-pro-max.webp": () => new URL("./bezels/iphone-16-pro-max.webp", import.meta.url).href,
   "iphone-16-pro.webp": () => new URL("./bezels/iphone-16-pro.webp", import.meta.url).href,

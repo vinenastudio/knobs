@@ -80,7 +80,7 @@ describe("DEVICES", () => {
       ["pixel-9-pro", 1280, 2856],
       ["pixel-9-pro-xl", 1344, 2992],
       ["galaxy-z-fold-8-closed", 1248, 1972],
-      ["galaxy-z-fold-8-open", 1848, 2448],
+      ["galaxy-z-fold-8-open", 1828, 2448],
       ["galaxy-z-fold-7-closed", 1080, 2520],
       ["galaxy-z-fold-7-open", 1968, 2184],
       ["galaxy-z-flip-8-closed", 948, 1048],
@@ -271,7 +271,7 @@ describe("a device", () => {
     const fold8Shut = state({ device: "galaxy-z-fold-8" });
     expect(fold8Shut).toMatchObject({ width: 476, height: 752, orientation: "portrait", dpr: 2.625 });
     const fold8Open = merge(fold8Shut, { posture: "open" });
-    expect(fold8Open).toMatchObject({ width: 980, height: 740, orientation: "landscape", dpr: 2.5 });
+    expect(fold8Open).toMatchObject({ width: 980, height: 732, orientation: "landscape", dpr: 2.5 });
     expect(merge(fold8Open, { posture: "closed" })).toMatchObject({
       width: 476,
       height: 752,

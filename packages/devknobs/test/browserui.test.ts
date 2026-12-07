@@ -187,7 +187,7 @@ describe("viewportOf", () => {
 
   test("gives Galaxy Z Fold and Z Flip Chrome's viewport on both cover and inner screens", () => {
     expect(size(device("galaxy-z-fold-8-closed"), "top", false)).toBe("476x619");
-    expect(size(device("galaxy-z-fold-8-open"), "top", false, "landscape")).toBe("980x660");
+    expect(size(device("galaxy-z-fold-8-open"), "top", false, "landscape")).toBe("980x652");
     expect(size(device("galaxy-z-fold-7-closed"), "top", false)).toBe("412x828");
     expect(size(device("galaxy-z-fold-7-closed"), "top", true)).toBe("412x908");
     expect(size(device("galaxy-z-fold-7-open"), "top", false)).toBe("875x838");

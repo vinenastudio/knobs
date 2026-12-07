@@ -33,7 +33,7 @@ platform (`iphone`, `pixel`, `ipad`, `macbook`, `phone`, `tablet`,
 | Pixel 9           | 412 × 924                 | 2.625        | yes   |
 | Pixel 9 Pro       | 427 × 952                 | 3            | yes   |
 | Pixel 9 Pro XL    | 448 × 998                 | 3            | yes   |
-| Galaxy Z Fold 8   | 476 × 752, open 980 × 740 | 2.625 / 2.5  | yes   |
+| Galaxy Z Fold 8   | 476 × 752, open 980 × 732 | 2.625 / 2.5  | yes   |
 | Galaxy Z Fold 7   | 412 × 960, open 875 × 971 | 2.625 / 2.25 | yes   |
 | Galaxy Z Flip 8   | 422 × 466, open 412 × 960 | 2.25 / 2.625 | yes   |
 | iPad mini         | 744 × 1133                | 2            | yes   |
