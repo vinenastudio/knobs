@@ -1,9 +1,11 @@
 # changelog
 
-## Unreleased
+## 0.7.7
 
 - every grab fires a `knobs:grab` event on `window`, with what was copied as its `detail`
 - `grabSend` sends each grab on as well: a URL on the page's origin or on localhost gets it as a json POST, a function gets the payload. the script tag takes it as `data-grab-send`. the copy still happens, and the toast says `Sent` or `Send failed`
+- Samsung Galaxy Z Fold 8, Galaxy Z Fold 7 and Galaxy Z Flip 8 join the device list, with real device frames, crisp 3D fold animations with brushed metallic edges and camera cutouts kept visible through the fold
+- Safari's top and bottom bars scroll without seams or drift, and expanding the bottom bar morphs smoothly with fixed bottom navigation
 
 ## 0.7.6
 
