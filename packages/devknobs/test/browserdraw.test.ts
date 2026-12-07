@@ -14,7 +14,16 @@ const DARK = "rgb(17, 17, 17)";
 
 /** A node of the frame's page: its computed style, its parent and its box in the viewport. */
 interface PageNode {
-  style: { backgroundColor: string; position: string; colorScheme?: string };
+  style: {
+    backgroundColor: string;
+    backgroundImage?: string;
+    position: string;
+    colorScheme?: string;
+    backdropFilter?: string;
+    opacity?: string;
+    visibility?: string;
+    pointerEvents?: string;
+  };
   parentElement: PageNode | null;
   box: { top: number; bottom: number };
   getBoundingClientRect(): { top: number; bottom: number };
@@ -146,6 +155,104 @@ describe("readLook", () => {
     const across = { ...probe, page: { x: 84, y: 0, width: 594, height: 368 }, points: [{ x: 46.5, y: 50 }] };
     expect(readLook(frame, across).under.map((sample) => sample.color)).toEqual([BLUE]);
   });
+
+  test("a frosted translucent fixed bottom bar is recognized as a footer and carries its blended color down", () => {
+    const built = page(714, (y) => (y >= 660 ? [bar] : []), DARK);
+    const bar = node("rgba(0, 0, 0, 0.35)", built.body, "fixed", { top: 660, bottom: 714 });
+    bar.style.backdropFilter = "blur(12px)";
+    const look = readLook(built.frame);
+    expect(look.footer).toBe(true);
+    expect(look.bottom).toBe("rgb(11, 11, 11)");
+  });
+
+  test("a full-screen transparent fixed overlay or hidden bar is not mistaken for a footer", () => {
+    const full = page(714, () => [overlay], DARK);
+    const overlay = node("rgba(0, 0, 0, 0)", full.body, "fixed", { top: 0, bottom: 714 });
+    overlay.style.backdropFilter = "blur(4px)";
+    expect(readLook(full.frame).footer).toBe(false);
+
+    const hidden = page(714, (y) => (y >= 660 ? [hiddenBar] : []), DARK);
+    const hiddenBar = node(RED, hidden.body, "fixed", { top: 660, bottom: 714 });
+    hiddenBar.style.opacity = "0";
+    expect(readLook(hidden.frame).footer).toBe(false);
+  });
+
+  test("a center button on a fixed bottom bar does not override the bar's background color", () => {
+    const built = page(714, () => [], DARK);
+    const bar = node(DARK, built.body, "fixed", { top: 660, bottom: 714 });
+    const fab = node(RED, bar);
+    Object.assign(built.doc, {
+      elementsFromPoint: (x: number, y: number) =>
+        y >= 660 ? (Math.abs(x - 201) < 20 ? [fab, bar, built.body, built.html] : [bar, built.body, built.html]) : [built.body, built.html],
+    });
+    const look = readLook(built.frame);
+    expect(look.footer).toBe(true);
+    expect(look.bottom).toBe(DARK);
+  });
+
+  test("a nested non-touching fixed descendant does not hide an outer touching fixed bottom bar", () => {
+    const built = page(714, (y) => (y >= 660 ? [innerFixed, outerFixed] : []), DARK);
+    const outerFixed = node(GREEN, built.body, "fixed", { top: 660, bottom: 714 });
+    const innerFixed = node("rgba(0, 0, 0, 0)", outerFixed, "fixed", { top: 670, bottom: 700 });
+    const look = readLook(built.frame);
+    expect(look.footer).toBe(true);
+    expect(look.bottom).toBe(GREEN);
+  });
+
+  test("a compact translucent or gradient bottom bar inside a full-screen or zero-height fixed wrapper is recognized", () => {
+    const fullWrap = page(714, (y) => (y >= 660 ? [innerBar, wrapper] : []), DARK);
+    const wrapper = node("rgba(0, 0, 0, 0)", fullWrap.body, "fixed", { top: 0, bottom: 714 });
+    const innerBar = node("rgba(20, 20, 20, 0.35)", wrapper, "absolute", { top: 661, bottom: 714 });
+    innerBar.style.backdropFilter = "blur(12px)";
+    expect(readLook(fullWrap.frame).footer).toBe(true);
+
+    const zeroWrap = page(714, (y) => (y >= 660 ? [gradBar, anchor] : []), DARK);
+    const anchor = node("rgba(0, 0, 0, 0)", zeroWrap.body, "fixed", { top: 714, bottom: 714 });
+    const gradBar = node("rgba(0, 0, 0, 0)", anchor, "absolute", { top: 661, bottom: 714 });
+    gradBar.style.backgroundImage = "linear-gradient(transparent, rgb(0, 0, 0))";
+    expect(readLook(zeroWrap.frame).footer).toBe(true);
+  });
+
+  test("a sticky top header with a pointer-events: none gradient scrim is recognized so its top seam is covered", () => {
+    const withChildScrim = page(714, (y) => (y < 56 ? [stickyHeader] : []), DARK);
+    const stickyHeader = Object.assign(node("rgba(0, 0, 0, 0)", withChildScrim.body, "sticky", { top: 0, bottom: 56 }), {
+      children: [] as unknown[],
+    });
+    const childScrim = {
+      style: {
+        backgroundColor: "rgba(0, 0, 0, 0)",
+        backgroundImage: "linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent)",
+        position: "absolute",
+        pointerEvents: "none",
+      },
+      parentElement: stickyHeader,
+      getBoundingClientRect: () => ({ left: 0, right: 402, top: 0, bottom: 56 }),
+    };
+    stickyHeader.children.push(childScrim);
+    expect(readLook(withChildScrim.frame).header).toBe(true);
+
+    const pointerNone = page(714, () => [], DARK);
+    const peHeader = {
+      isConnected: true,
+      style: {
+        backgroundColor: "rgba(0, 0, 0, 0)",
+        backgroundImage: "linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent)",
+        position: "sticky",
+        pointerEvents: "none",
+      },
+      parentElement: pointerNone.body,
+      getBoundingClientRect: () => ({ left: 0, right: 402, top: 0, bottom: 56 }),
+    };
+    Object.assign(pointerNone.body, { getElementsByTagName: () => [peHeader] });
+    expect(readLook(pointerNone.frame).header).toBe(true);
+
+    const hiddenAncestor = node("rgba(0, 0, 0, 0)", null, "static", { top: 0, bottom: 56 });
+    hiddenAncestor.style.opacity = "0";
+    const hiddenHeader = node(RED, hiddenAncestor, "fixed", { top: 0, bottom: 56 });
+    const withHiddenAncestor = page(714, (y) => (y <= 10 ? [hiddenHeader] : []), WHITE);
+    hiddenAncestor.parentElement = withHiddenAncestor.body;
+    expect(readLook(withHiddenAncestor.frame).header).toBe(false);
+  });
 });
 
 function look(over: Partial<Look> = {}): Look {
@@ -190,6 +297,9 @@ describe("screenFill", () => {
     expect(free.startsWith(`linear-gradient(to bottom, ${DARK} `)).toBe(true);
     const held = screenFill(look({ under, top: RED }), minimized, pageOf(true), 874);
     expect(held.startsWith(`linear-gradient(to bottom, ${RED} `)).toBe(true);
+    // A fixed/sticky header matching the page's own background still holds the top without the scrim.
+    const sameColorHeld = screenFill(look({ under, top: WHITE, background: WHITE, header: true }), minimized, pageOf(true), 874);
+    expect(sameColorHeld).toBe(WHITE);
     // Expanded, the strip is the page's even over dark content.
     expect(screenFill(look({ under }), expanded, pageOf(false), 874)).toBe(WHITE);
   });
@@ -353,9 +463,10 @@ function browserOver(color: () => string, scrollHeight?: number) {
       size: { width: screen.width, height: screen.height },
       zoom: 1,
       follow: true,
-      sizeFrame: () => {
-        built.view.innerHeight = box.height;
-        sized.push(box.height);
+      sizeFrame: (at) => {
+        const next = at ?? box;
+        built.view.innerHeight = next.height;
+        sized.push(next.height);
       },
     });
   };
@@ -367,8 +478,6 @@ function browserOver(color: () => string, scrollHeight?: number) {
   };
   return { browser, show, scroll, sized, glass, view: built.view, frame: built.frame };
 }
-
-const shrinks = () => timers.filter((timer) => timer.delay === MORPH.expand);
 
 /** A page `tall` px long whose scrollBy clamps as a browser's does, and the moves asked of it. */
 function scrollable(view: { scrollY: number; innerHeight: number }, tall = 5000) {
@@ -383,27 +492,34 @@ function scrollable(view: { scrollY: number; innerHeight: number }, tall = 5000)
 }
 
 describe("createBrowser", () => {
-  test("a page changing color under the glass leaves a pending shrink to land", () => {
+  test("a page changing color under the glass leaves a running bottom-bar morph to land smoothly", () => {
     let color = BLUE;
+    let now = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
     const { browser, show, scroll, sized } = browserOver(() => color);
     show(true);
     expect(sized.at(-1)).toBe(754);
     show(false);
-    // The bars come back: the frame waits for them before it shrinks.
-    expect(sized.at(-1)).toBe(754);
-    const [pending] = shrinks();
-    expect(pending).toBeDefined();
+    const runFrames = (at: number) => {
+      now = at;
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const run of pending) run();
+    };
+    runFrames(1000);
+    runFrames(1000 + MORPH.expand / 2);
+    const mid = sized.at(-1) ?? 0;
+    expect(mid).toBeLessThan(754);
+    expect(mid).toBeGreaterThan(714);
     for (const next of [RED, GREEN, DARK]) {
       color = next;
       scroll();
     }
     browser.refresh();
     expect(browser.look()?.under.some((sample) => sample.color === DARK)).toBe(true);
-    // The same wait is still there, never restarted.
-    expect(shrinks()).toEqual(pending ? [pending] : []);
-    expect(cleared).not.toContain(pending?.id);
-    pending?.run();
+    runFrames(1000 + MORPH.expand);
     expect(sized.at(-1)).toBe(714);
+    clock.mockRestore();
   });
 
   test("a scroll repaints only for a change, and never while a page loads or under Chrome", () => {
@@ -445,7 +561,7 @@ describe("createBrowser", () => {
     expect(scrolled[0]).toBeLessThan(0);
     // Back out, the frame takes its box at once, with no wait for the bars, and the page scrolls down as far.
     show(false, "iphone-17-pro", "top");
-    expect(shrinks()).toEqual([]);
+    expect(frames.size).toBe(0);
     expect(scrolled.at(-1)).toBe(top(false) - top(true));
     // At the top of the page too: the content never moves, even with the page's start under the bars.
     show(true, "iphone-17-pro", "top");
@@ -550,13 +666,21 @@ describe("createBrowser", () => {
   });
 
   test("bars at the bottom never scroll the page, as its top stays", () => {
+    let now = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
     const { show, view } = browserOver(() => BLUE);
     const scrolled = scrollable(view);
     show(false);
     show(true);
     show(false);
-    for (const timer of shrinks()) timer.run();
+    for (const stepTime of [1000, 1200, 1500]) {
+      now = stepTime;
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const run of pending) run();
+    }
     expect(scrolled).toEqual([]);
+    clock.mockRestore();
   });
 });
 

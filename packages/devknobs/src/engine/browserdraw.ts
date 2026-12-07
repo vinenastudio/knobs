@@ -10,14 +10,16 @@ import {
 } from "./browserui";
 import { type Actions, el, FONT, type Look, MORPH, type Painted, place } from "./browserkit";
 import { buildChrome, CHROME_CSS } from "./chromedraw";
-import { type Color, luminance, parseColor } from "./color";
+import { type Color, luminance } from "./color";
 import { turn } from "./devices";
+import { blend, edgeBar, paintOf, type Rgb, rgbText, solidOf, toRgb } from "./edgebar";
 import { baseMatchMedia } from "./matchmedia";
 import type { Rect } from "./mock";
+import { ease } from "./morph";
 import { navigationOf } from "./reload";
 import { buildSafari, SAFARI_CSS, underAt } from "./safaridraw";
 import { keep } from "./scrollkeep";
-import { bandRect, createUnderbar, showsBand, UNDERBAR_CSS } from "./underbar";
+import { bandRect, createUnderbar, isBodyScroller, showsBand, UNDERBAR_CSS } from "./underbar";
 
 /**
  * The browser's bars drawn in the screen around the frame, in the viewport's
@@ -59,25 +61,6 @@ ${UNDERBAR_CSS}
 
 const BUILDERS: Record<Bars["platform"], Builder> = { safari: buildSafari, chrome: buildChrome };
 
-/** Any css color as a color, through a canvas for the forms `parseColor` leaves. */
-function toRgb(color: string): Color | null {
-  const parsed = parseColor(color);
-  if (parsed) return parsed;
-  try {
-    const canvas = document.createElement("canvas");
-    canvas.width = 1;
-    canvas.height = 1;
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return null;
-    context.fillStyle = color;
-    context.fillRect(0, 0, 1, 1);
-    const [r = 0, g = 0, b = 0, a = 0] = context.getImageData(0, 0, 1, 1).data;
-    return { red: r, green: g, blue: b, alpha: a / 255 };
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The color the page paints its canvas in: the body's background over the
  * root's, over the browser's own canvas, which is dark only for a page that
@@ -85,83 +68,22 @@ function toRgb(color: string): Color | null {
  * the page hides the root's color, as the simulator shows a white body on a
  * dark root as white.
  */
-function backgroundOf(doc: Document, view: Window, dark: boolean): [number, number, number] {
+function backgroundOf(doc: Document, view: Window, dark: boolean): Rgb {
   const root = view.getComputedStyle(doc.documentElement);
   const schemes = root.colorScheme ?? "";
   const canvasDark = schemes.includes("dark") && (dark || !schemes.includes("light"));
-  let base: [number, number, number] = canvasDark ? [18, 18, 18] : [255, 255, 255];
+  let base: Rgb = canvasDark ? [18, 18, 18] : [255, 255, 255];
   const layers = [doc.documentElement, doc.body].filter((node): node is HTMLElement => !!node);
   for (const node of layers) {
     const color = toRgb(view.getComputedStyle(node).backgroundColor);
     if (!color || color.alpha === 0) continue;
-    const { red, green, blue, alpha } = color;
-    const [r, g, b] = base;
-    const over = (top: number, under: number) => Math.round(top * alpha + under * (1 - alpha));
-    base = [over(red, r), over(green, g), over(blue, b)];
+    base = blend(color, base);
   }
   return base;
 }
 
 function rgbOf(color: Color): string {
   return `rgb(${Math.round(color.red)}, ${Math.round(color.green)}, ${Math.round(color.blue)})`;
-}
-
-type Rgb = [number, number, number];
-
-/** `color` laid over `under`, as the page paints it. */
-function blend({ red, green, blue, alpha }: Color, [r, g, b]: Rgb): Rgb {
-  const over = (top: number, below: number) => Math.round(top * alpha + below * (1 - alpha));
-  return [over(red, r), over(green, g), over(blue, b)];
-}
-
-function rgbText([r, g, b]: Rgb): string {
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
-/** A node's background, where it paints one. */
-function paintOf(view: Window, node: Element): Color | null {
-  const color = toRgb(view.getComputedStyle(node).backgroundColor);
-  return color && color.alpha > 0 ? color : null;
-}
-
-/** A background that hides what is under it, or nearly. */
-function solidOf(view: Window, node: Element): Color | null {
-  const color = paintOf(view, node);
-  return color && color.alpha >= 0.5 ? color : null;
-}
-
-/**
- * The color of a fixed or sticky bar at `x`, `y` of the viewport whose box
- * touches its top or bottom edge: the first solid background from what is
- * there up to the bar, over the page's `base` where it lets it through.
- */
-function barAt(doc: Document, view: Window, x: number, y: number, edge: "top" | "bottom", base: Rgb) {
-  let paint: Color | null = null;
-  for (let node = doc.elementFromPoint(x, y); node; node = node.parentElement) {
-    if (node === doc.body || node === doc.documentElement) return null;
-    paint ??= solidOf(view, node);
-    const { position } = view.getComputedStyle(node);
-    if (position !== "fixed" && position !== "sticky") continue;
-    const box = node.getBoundingClientRect();
-    const touches = edge === "top" ? box.top <= 0.5 : box.bottom >= view.innerHeight - 0.5;
-    return touches && paint ? rgbText(blend(paint, base)) : null;
-  }
-  return null;
-}
-
-/**
- * The color of a bar across the viewport's top or bottom edge, as iOS 27
- * Safari carries it into the strip over the page and the screen under it,
- * measured on the iOS 26.5 simulator and the same on 27.0. A bar only part
- * of the way across does not count.
- */
-function edgeBar(doc: Document, view: Window, edge: "top" | "bottom", base: Rgb): string | null {
-  const width = view.innerWidth;
-  // A whole px up from the bottom: a zoomed frame finds nothing in its last half px.
-  const y = edge === "top" ? 0.5 : view.innerHeight - 1;
-  const colors = [width / 2, 1, width - 1].map((x) => barAt(doc, view, x, y, edge, base));
-  const [middle = null] = colors;
-  return colors.every((color) => color !== null) ? middle : null;
 }
 
 /**
@@ -269,7 +191,7 @@ export function screenFill(look: Look, bars: Bars, page: Rect | null, height: nu
   // color. The Duo keeps its strip at the top held either way, status or not.
   const strip = bars.status || bars.column || !runsUnderBars(bars.screen.id);
   if (bars.platform !== "safari" || !strip || !page) return look.background;
-  const held = look.top !== look.background;
+  const held = look.header || look.top !== look.background;
   const top = bars.scrim && !held ? rgbOf(underAt(look, bars.scrim.at.x, bars.scrim.at.y)) : look.top;
   if (top === look.background && look.bottom === look.background) return look.background;
   const start = (page.y / height) * 100;
@@ -304,8 +226,8 @@ export interface BrowserView {
   zoom: number;
   /** The bars follow the page's scroll, so the minimized one expands on a tap. */
   follow: boolean;
-  /** Puts the frame at the page's size and place. */
-  sizeFrame(): void;
+  /** Puts the frame at the page's size and place (or an intermediate `box` while morphing). */
+  sizeFrame(box?: Rect | null): void;
 }
 
 export interface BrowserLayer {
@@ -382,11 +304,11 @@ export function createBrowser(
   let painted: Painted | null = null;
   /** What the bars were built for: everything but minimized. */
   let built = "";
-  /** The page box the frame has now, and the wait to give it a smaller one. */
+  /** The page box the frame has now, and any active height morph for bottom bars. */
   let applied: Rect | null = null;
-  let shrinking = 0;
-  /** The page box a pending shrink gives the frame. */
-  let shrinkTo: Rect | null = null;
+  let morphFrame = 0;
+  /** The target page box a running bottom-bar morph is easing toward. */
+  let morphTo: Rect | null = null;
   let later = 0;
   /** The frame's scheme query, which tells when the page changes scheme, and its page. */
   let query: MediaQueryList | null = null;
@@ -425,6 +347,12 @@ export function createBrowser(
     return { page: view.page ?? { x: 0, y: 0, ...view.size }, points };
   };
   const lookNow = () => readLook(frame, probe());
+  /** Keep the screen fill aligned with the frame's currently applied box. */
+  const fillScreen = () => {
+    const bars = view?.bars ?? null;
+    if (!view || !bars || !look) return;
+    glass.style.background = screenFill(look, bars, applied ?? view.page, view.size.height);
+  };
   /** The band under the frame as it is now, and the page in it. */
   const placeBand = () => {
     const bars = view?.bars ?? null;
@@ -464,7 +392,7 @@ export function createBrowser(
     const next = lookNow();
     if (JSON.stringify(next) === JSON.stringify(look)) return;
     look = next;
-    glass.style.background = screenFill(look, bars, view.page, view.size.height);
+    fillScreen();
     back();
     placeBand();
     painted?.apply(bars.minimized, look);
@@ -487,12 +415,21 @@ export function createBrowser(
     const page = frame.contentWindow;
     if (page) {
       const { room, grow } = growth();
+      const doc = frame.contentDocument;
+      const bodyScrolls = !!doc && isBodyScroller(doc, page);
+      const y = bodyScrolls && doc.body ? doc.body.scrollTop : page.scrollY;
       // How far the page can still be scrolled once the frame grows for minimized bars.
-      const tall = frame.contentDocument?.documentElement?.scrollHeight;
+      const tall = bodyScrolls && doc.body ? doc.body.scrollHeight : doc?.documentElement?.scrollHeight;
       const rest = typeof tall === "number" ? tall - page.innerHeight - grow : Number.POSITIVE_INFINITY;
-      step({ type: "scroll", y: page.scrollY, time: performance.now(), room, rest });
+      step({ type: "scroll", y, time: performance.now(), room, rest });
     }
     if (!sampling) sampling = window.requestAnimationFrame(resample);
+  };
+  const onDocScroll = (event: Event) => {
+    const doc = frame.contentDocument;
+    if (doc && (event.target === doc.documentElement || event.target === doc.body)) {
+      onScroll();
+    }
   };
   const actions: Actions = {
     back: () => frame.contentWindow?.history.back(),
@@ -530,41 +467,81 @@ export function createBrowser(
       landed = false;
       try {
         // Instant, past a page's own smooth scrolling.
-        if (!fresh) frame.contentWindow?.scrollBy({ top: page.y - before.y, behavior: "instant" });
+        const win = frame.contentWindow;
+        const doc = frame.contentDocument;
+        if (!fresh && win) {
+          const delta = page.y - before.y;
+          if (doc && isBodyScroller(doc, win) && doc.body) {
+            doc.body.scrollBy({ top: delta, behavior: "instant" });
+          } else {
+            win.scrollBy({ top: delta, behavior: "instant" });
+          }
+        }
       } catch {
         // The frame went to another origin.
       }
     }
+    fillScreen();
     placeBand();
   };
-  const stopShrink = () => {
-    clearTimeout(shrinking);
-    shrinking = 0;
-    shrinkTo = null;
+  const stopMorph = () => {
+    if (morphFrame) window.cancelAnimationFrame(morphFrame);
+    morphFrame = 0;
+    morphTo = null;
   };
   /**
-   * The frame grows at once, under bars that are leaving, and shrinks once
-   * the bars are in. Under top bars it takes its box at once either way, as
-   * the page scrolls with its top and its content stays put: a wait would
-   * let the page reach its top first, with no room left to scroll. A redraw
-   * while it waits to shrink to the same box leaves the wait be, so the
-   * frame still gets there.
+   * Bottom bars that expand or minimize ease the frame height smoothly in
+   * lockstep with Safari's bar morph (`MORPH.ease`, `MORPH.expand` /
+   * `MORPH.minimize`), so fixed bottom navigation glides immediately instead of
+   * waiting 400ms and snapping. Under top bars (`page.y !== applied.y`), the
+   * frame takes its box at once so the page scrolls with its top.
    */
   const placeFrame = (instant: boolean) => {
     const page = view?.page ?? null;
-    const shrinks = !instant && page && applied && page.height < applied.height && page.y === applied.y;
-    if (shrinks && shrinking && same(page, shrinkTo)) return;
-    stopShrink();
-    if (!shrinks) {
+    const from = applied;
+    const heightMorph =
+      !instant &&
+      !!page &&
+      !!from &&
+      page.x === from.x &&
+      page.y === from.y &&
+      page.width === from.width &&
+      page.height !== from.height;
+    if (heightMorph && morphFrame && same(page, morphTo)) return;
+    stopMorph();
+    if (!heightMorph) {
       sizeFrame();
       return;
     }
-    shrinkTo = page;
-    shrinking = window.setTimeout(() => {
-      shrinking = 0;
-      shrinkTo = null;
-      if (same(view?.page ?? null, page)) sizeFrame();
-    }, MORPH.expand);
+    const target = page;
+    const fromHeight = from.height;
+    const duration = target.height < fromHeight ? MORPH.expand : MORPH.minimize;
+    morphTo = target;
+    step({ type: "resize", time: performance.now() });
+    let start: number | null = null;
+    const tick = (now?: number) => {
+      morphFrame = 0;
+      if (!view || !same(view.page, target)) {
+        morphTo = null;
+        return;
+      }
+      const time = typeof now === "number" ? now : performance.now();
+      start ??= time;
+      const progress = Math.min(1, (time - start) / duration);
+      const nextHeight =
+        progress >= 1 ? target.height : fromHeight + (target.height - fromHeight) * ease(MORPH.curve, progress);
+      const nextBox: Rect = { ...target, height: nextHeight };
+      view.sizeFrame(nextBox);
+      applied = nextBox;
+      fillScreen();
+      placeBand();
+      if (progress < 1) {
+        morphFrame = window.requestAnimationFrame(tick);
+      } else {
+        morphTo = null;
+      }
+    };
+    morphFrame = window.requestAnimationFrame(tick);
   };
   /**
    * The frame's own background takes the page's color. The frame's edges fall
@@ -579,7 +556,7 @@ export function createBrowser(
   const draw = () => {
     const bars = view?.bars ?? null;
     if (!view || !bars) {
-      stopShrink();
+      stopMorph();
       layer.replaceChildren();
       glass.style.background = "";
       back();
@@ -590,7 +567,7 @@ export function createBrowser(
       return;
     }
     look ??= lookNow();
-    glass.style.background = screenFill(look, bars, view.page, view.size.height);
+    fillScreen();
     back();
     placeBand();
     const { platform, layout, screen, orientation, edge } = bars;
@@ -666,9 +643,15 @@ export function createBrowser(
       const arrived = doc !== watched;
       if (page && doc && doc !== watched) {
         query?.removeEventListener("change", read);
+        if (typeof watched?.removeEventListener === "function") {
+          watched.removeEventListener("scroll", onDocScroll, true);
+        }
         query = page.matchMedia("(prefers-color-scheme: dark)");
         query.addEventListener("change", read);
         page.addEventListener("scroll", onScroll, { passive: true });
+        if (typeof doc.addEventListener === "function") {
+          doc.addEventListener("scroll", onDocScroll, { passive: true, capture: true });
+        }
         watched = doc;
       }
       // A new page, or a new address in this one, starts with the bars out.
@@ -721,10 +704,13 @@ export function createBrowser(
       sampling = 0;
       if (loadWait) window.cancelAnimationFrame(loadWait);
       loadWait = 0;
-      stopShrink();
+      stopMorph();
       query?.removeEventListener("change", read);
       try {
         frame.contentWindow?.removeEventListener("scroll", onScroll);
+        if (typeof watched?.removeEventListener === "function") {
+          watched.removeEventListener("scroll", onDocScroll, true);
+        }
       } catch {
         // The frame went to another origin.
       }

@@ -762,23 +762,24 @@ function showBrowser(
   place: Fit,
   follow: boolean,
   radii: string,
+  refresh: boolean,
 ): void {
   if (!glass || !pageBox || !browser) return;
   const zoom = place.zoom;
   const box = pageBox;
-  const sizeFrame = () => {
+  const sizeFrame = (at: Rect | null = page) => {
     if (!frame) return;
-    frame.style.width = `${page?.width ?? place.width}px`;
-    frame.style.height = `${page?.height ?? place.height}px`;
-    box.className = page ? "page placed" : "page";
-    box.style.left = page ? `${page.x * zoom}px` : "";
-    box.style.top = page ? `${page.y * zoom}px` : "";
-    box.style.clipPath = radii ? `inset(${pageInset(page, place)} round ${radii})` : "";
+    frame.style.width = `${at?.width ?? place.width}px`;
+    frame.style.height = `${at?.height ?? place.height}px`;
+    box.className = at ? "page placed" : "page";
+    box.style.left = at ? `${at.x * zoom}px` : "";
+    box.style.top = at ? `${at.y * zoom}px` : "";
+    box.style.clipPath = radii ? `inset(${pageInset(at, place)} round ${radii})` : "";
   };
   glass.style.width = page ? `${place.width * zoom}px` : "";
   glass.style.height = page ? `${place.height * zoom}px` : "";
   browser.show({ bars, page, size: place, zoom, follow, sizeFrame });
-  browser.refresh();
+  if (refresh) browser.refresh();
 }
 
 /**
@@ -830,6 +831,10 @@ function unwatchDensity(): void {
 }
 
 function resize(): void {
+  drawLayout(true);
+}
+
+function drawLayout(refresh: boolean): void {
   if (!frame || !letterbox || !stage || !drawing || !screen || !readout || !caption) return;
   // The window has its own page back: the frame stays as it was until it goes.
   // A device turning is drawn the way it ends up once it is there.
@@ -863,8 +868,15 @@ function resize(): void {
   // A fitted frame never scrolls, so no rounding can bring a scrollbar.
   stage.style.overflow = current.zoom === "fit" ? "hidden" : "";
   frame.style.zoom = place.zoom === 1 ? "" : String(place.zoom);
+  // Natively, the page inside gets the scheme as its real preference. System
+  // leaves the frame to follow the window. Set scheme and vision filter before
+  // `showBrowser` so the underbar mirror inherits them on the same frame.
+  const native = current.scheme !== "system" && handsSchemeDown(frame.getRootNode());
+  if (native) frame.style.colorScheme = current.scheme;
+  else frame.style.removeProperty("color-scheme");
+  frame.style.filter = visionFilter(current.vision);
   const radii = mock ? corners(mock.screenRadius).map((radius) => `${radius * place.zoom}px`) : [];
-  showBrowser(bars, page, place, auto, radii.join(" "));
+  showBrowser(bars, page, place, auto, radii.join(" "), refresh);
   touchDot?.fit(place, place.zoom);
   drawing.style.width = `${place.box.width}px`;
   drawing.style.height = `${place.box.height}px`;
@@ -879,15 +891,9 @@ function resize(): void {
   watchDensity();
   showMock(mock, place);
   screen.style.transform = place.transform === 1 ? "" : `scale(${place.transform})`;
-  // Natively, the page inside gets the scheme as its real preference. System
-  // leaves the frame to follow the window.
-  const native = current.scheme !== "system" && handsSchemeDown(frame.getRootNode());
-  if (native) frame.style.colorScheme = current.scheme;
-  else frame.style.removeProperty("color-scheme");
   if (loadCover) loadCover.style.colorScheme = coverScheme();
   // The veil in a device change wears the cover too, and follows its scheme on the way.
   if (veil?.className === "veil loading") veil.style.colorScheme = coverScheme();
-  frame.style.filter = visionFilter(current.vision);
   checkZoom();
   warmFold();
 }
@@ -1337,7 +1343,7 @@ function open(veiled: number | null, first: boolean): void {
   showCover();
   glass.append(pageBox);
   // The page's scroll minimizing or bringing back the bars resizes the frame.
-  browser = createBrowser(glass, frame, resize, onReloading, painted);
+  browser = createBrowser(glass, frame, () => drawLayout(false), onReloading, painted);
   touchDot = createTouchDot({
     glass,
     frame,

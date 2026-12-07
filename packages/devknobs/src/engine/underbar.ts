@@ -1,26 +1,20 @@
-import { bandMedia, bandSpan, drawAbove, forgetPixels, inSpan, meets, type Overlay, overlayOf, raiseOf, redrawLive, type Span } from "./bandmedia";
+import { isMarked } from "../mark";
 import { el, type Look, place } from "./browserkit";
 import type { Bars } from "./browserui";
 import type { Rect } from "./mock";
-import { onFontArrive } from "./pagefonts";
-import { copyPage, cuts, drawing, layoutZoom, MEDIA, ownZoom, rootSize, rootZoom, svgUrl, viewportOverflow } from "./pageshot";
 
 /**
  * The page under Safari's bottom bars. The frame ends where Safari's viewport
  * does, so `innerHeight`, `dvh` and a fixed `bottom: 0` read as on the phone,
- * but the phone paints the page on below it, under the glass, to the bottom
- * of the screen. The band there shows a picture of the document past the
- * viewport's bottom edge: one picture of the whole document, drawn by the
- * browser through an svg, which a scroll only moves. It is pictured again
- * when the page changes, at most as often as keeps its cost to a tenth of
- * the time, and when the band scrolls past the pictures read for it. The
- * pictures, videos and drawings near the band are in it as they show, which
- * a drawing of the copy could not load (see `bandmedia.ts`). What is pinned
- * to the screen is left out of it, as it stays in the viewport on the phone,
- * and a fixed footer's color is carried down instead, by the screen's fill
- * under the band. A page out of reach shows that fill too. A page that
- * scrolls in its body, not in its document, shows its body's content past
- * the viewport, as far down as the body is scrolled.
+ * while the phone paints the page on below it, under the glass, to the bottom
+ * of the screen. The band renders an inert, scriptless mirror iframe of the
+ * document at the live frame's exact viewport size, zoom, color-scheme and
+ * vision filter, scrolled to the viewport's bottom edge. On subsequent syncs,
+ * `<html>`, `<head>` (including cross-origin `<link rel="stylesheet">` tags),
+ * and unchanged `adoptedStyleSheets` stay mounted in place while only `<body>`
+ * updates, eliminating stylesheet FOUC and entrance-animation flashes. Wheel
+ * events on the root scroller advance both frames in the same turn so the live
+ * page and mirror commit together with zero compositor drift.
  */
 
 export const UNDERBAR_CSS = `
@@ -28,27 +22,55 @@ export const UNDERBAR_CSS = `
   position: absolute;
   overflow: hidden;
   pointer-events: none;
-  transform-origin: 0 0;
 }
 .underbar[hidden] { display: none; }
-.underbar > img,
-.underbar > canvas {
+.underbar > iframe {
   position: absolute;
   left: 0;
   top: 0;
-  max-width: none;
+  border: 0;
+  display: block;
+  pointer-events: none;
+  background: transparent;
   will-change: transform;
 }
 `;
 
-/** What a picture or video near the band tells when it shows something new: it came, it has a frame, it was moved to another, it plays again. */
-const LOADS = ["load", "loadeddata", "seeked", "playing"];
+/** Upward overlap under the live frame in screen CSS px to prevent subpixel seam conflation. */
+export const OVERLAP = 1;
 
-/** The least time between two pictures of a page that keeps changing, in ms. */
+/** Minimum interval between throttled DOM-mutation mirror syncs, in ms. */
 const GAP = 250;
 
-/** How many times its own cost a picture waits before the next, so pictures take a tenth of the time at most. */
+/** Multiplier on sync cost so syncs consume at most one tenth of main-thread time. */
 const SHARE = 10;
+
+/** Wait after the last scroll event before running a throttled DOM-mutation sync, in ms. */
+const SCROLL_SETTLE = 140;
+
+/** Maximum wait before syncing a mutating virtualized feed during continuous scrolling, in ms. */
+const SCROLL_MAX_WAIT = 700;
+
+/**
+ * Hides scrollbars, disables smooth scrolling on programmatic scroll syncs,
+ * and completes CSS animations/transitions instantaneously in the inert mirror
+ * so replacing `<body>` never replays entrance fade-ins while preserving
+ * `animation-fill-mode: forwards` end states.
+ */
+const MIRROR_CSS =
+  "html,body{scrollbar-width:none!important;scroll-behavior:auto!important}::-webkit-scrollbar{display:none!important}" +
+  "*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0s!important;transition-delay:0s!important}";
+
+/** Persistent mirror state so `<head>`, cross-origin `<link>`s and unchanged sheets are never torn down. */
+export interface MirrorState {
+  baseHref: string;
+  linkKey: string;
+  cssKey: string | null;
+}
+
+function emptyMirrorState(): MirrorState {
+  return { baseHref: "", linkKey: "", cssKey: null };
+}
 
 /** The band under the viewport, in the screen's css px, or null where the page reaches the screen's bottom. */
 export function bandRect(page: Rect | null, height: number): Rect | null {
@@ -69,316 +91,436 @@ export function showsBand(bars: Bars | null, look: Look | null): boolean {
 }
 
 /**
- * How far up the picture of the document moves in the band, in the screen's
- * css px: the band starts at the viewport's bottom edge, `scrollY` and
- * `innerHeight` down the document, each of its px `scale` of the screen's.
+ * How far up the document the band starts, in document css px: the viewport's
+ * bottom edge minus any upward overlap under the live frame.
  */
-export function bandShift(scrollY: number, innerHeight: number, scale: number): number {
-  return -(scrollY + innerHeight) * scale;
+export function bandScrollTarget(scrollY: number, innerHeight: number, overlap = 0): number {
+  return scrollY + innerHeight - overlap;
 }
 
 /**
- * How many px a hundred of `unit` are in a frame `width` by `height` css px,
- * where it is a viewport unit the picture reads wrongly, in its small, large
- * and dynamic forms too: heights and block lengths by its height, the least
- * and the most of its sides by those. Null for any other, widths too, as the
- * picture is as wide as the frame.
+ * Residual translate offset when the mirror's scroll position cannot reach
+ * `target` (subpixel rounding, near the end of the document, or short pages).
  */
-function viewportSize(unit: string, height: number, width: number): number | null {
-  let base = unit.toLowerCase();
-  if (base.length > 2 && "sld".includes(base[0] ?? "")) base = base.slice(1);
-  if (base === "vh" || base === "vb") return height;
-  if (base === "vmin") return Math.min(width, height);
-  if (base === "vmax") return Math.max(width, height);
-  return null;
+export function bandResidual(actual: number, target: number): number {
+  return actual - target;
 }
 
-/** Character codes the scan looks for. */
-const BACKSLASH = 92;
-const LINE = 10;
-const MINUS = 45;
-const PLUS = 43;
-const DOT = 46;
-
-/** A character code that is a digit. A code past the end is NaN, which is none of these. */
-const isDigit = (code: number) => code >= 48 && code <= 57;
-
-/** A code that starts a name: a letter, `_`, or a character past ASCII. */
-const startsName = (code: number) => (code >= 97 && code <= 122) || (code >= 65 && code <= 90) || code === 95 || code >= 0x80;
-
-/** A code that goes on with a name. */
-const inName = (code: number) => startsName(code) || isDigit(code) || code === MINUS;
-
-const isHex = (code: number) => isDigit(code) || (code >= 97 && code <= 102) || (code >= 65 && code <= 70);
-
-/** Is there an escape at `at` of `css`: a backslash with no line break after it? */
-const escapeAt = (css: string, at: number) => css.charCodeAt(at) === BACKSLASH && at + 1 < css.length && css.charCodeAt(at + 1) !== LINE;
-
-/** Where the escape at `at` of `css` ends: one character, or up to 6 hex digits and one space after them. */
-function escapeEnd(css: string, at: number): number {
-  let end = at + 1;
-  if (!isHex(css.charCodeAt(end))) return end + 1;
-  while (end < at + 7 && isHex(css.charCodeAt(end))) end++;
-  const next = css.charCodeAt(end);
-  // A space, tab, line feed, carriage return or form feed.
-  return next === 32 || (next >= 9 && next <= 13 && next !== 11) ? end + 1 : end;
+/** Whether the document locks `html` and scrolls inside `body` instead of the viewport. */
+export function isBodyScroller(doc: Document, view: Window): boolean {
+  const { body, documentElement } = doc;
+  if (!body || !documentElement) return false;
+  if (view.scrollY === 0 && view.scrollX === 0 && (body.scrollTop > 0 || body.scrollLeft > 0)) return true;
+  if (documentElement.scrollHeight > view.innerHeight + 1) return false;
+  if (body.scrollHeight <= view.innerHeight + 1) return false;
+  const bodyOverflow = view.getComputedStyle(body).overflowY;
+  return bodyOverflow === "auto" || bodyOverflow === "scroll" || bodyOverflow === "overlay";
 }
 
-/** Does an identifier start at `at` of `css`: a name's start, an escape, or `-` before either or another `-`? */
-function identAt(css: string, at: number): boolean {
-  const code = css.charCodeAt(at);
-  if (startsName(code) || escapeAt(css, at)) return true;
-  if (code !== MINUS) return false;
-  const next = css.charCodeAt(at + 1);
-  return next === MINUS || startsName(next) || escapeAt(css, at + 1);
+function isElement(node: unknown): node is Element {
+  return typeof node === "object" && node !== null && "nodeType" in node && node.nodeType === 1 && "localName" in node;
 }
 
-/** Where the name that goes on from `at` of `css` ends, its escapes in it. */
-function nameEnd(css: string, at: number): number {
-  let end = at;
-  while (end < css.length) {
-    if (inName(css.charCodeAt(end))) end++;
-    else if (escapeAt(css, end)) end = escapeEnd(css, end);
-    else break;
-  }
-  return end;
+function isHtmlNamespace(node: Element): boolean {
+  return node.namespaceURI !== "http://www.w3.org/2000/svg" && node.namespaceURI !== "http://www.w3.org/1998/Math/MathML";
 }
 
-/** Where the first `close` from `from` of `css` that no backslash escapes is, or the end of `css`: one after an even run of backslashes. */
-function unescaped(css: string, from: number, close: string): number {
-  let found = css.indexOf(close, from);
-  while (found >= 0) {
-    let back = found;
-    while (back > from && css.charCodeAt(back - 1) === BACKSLASH) back--;
-    if ((found - back) % 2 === 0) return found;
-    found = css.indexOf(close, found + 1);
-  }
-  return css.length;
+function isHtmlTag<K extends keyof HTMLElementTagNameMap>(node: Element, tag: K): node is HTMLElementTagNameMap[K] {
+  return node.localName === tag && isHtmlNamespace(node);
 }
 
-/** Where the string that starts with its quote at `at` of `css` ends, past its closing quote. */
-function stringEnd(css: string, at: number): number {
-  return Math.min(unescaped(css, at + 1, css[at] ?? "") + 1, css.length);
-}
-
-/** Where the number that starts at `at` of `css` ends, or `at` where none starts there: a sign, digits, a fraction, an exponent. */
-function numberEnd(css: string, at: number): number {
-  let end = at;
-  let code = css.charCodeAt(end);
-  if (code === PLUS || code === MINUS) code = css.charCodeAt(++end);
-  const whole = end;
-  while (isDigit(code)) code = css.charCodeAt(++end);
-  if (code === DOT && isDigit(css.charCodeAt(end + 1))) {
-    end++;
-    while (isDigit(css.charCodeAt(end))) end++;
-  }
-  if (end === whole) return at;
-  code = css.charCodeAt(end);
-  if (code === 101 || code === 69) {
-    const after = css.charCodeAt(end + 1);
-    const sign = after === PLUS || after === MINUS ? 1 : 0;
-    if (isDigit(css.charCodeAt(end + 1 + sign))) {
-      end += 1 + sign;
-      while (isDigit(css.charCodeAt(end))) end++;
-    }
-  }
-  return end;
-}
-
-/** How long a text is before its result is kept for the next picture: a page's style text, not an element's own style. */
-const KEPT_FROM = 4096;
-
-/** The results of the last long texts, newest last: the copy has a few, the same each time the page is pictured again. */
-let keptUnits: { css: string; height: number; width: number; out: string }[] = [];
-
-/** Let go of the long texts kept, as the band goes. */
-export function forgetUnits(): void {
-  keptUnits = [];
-}
-
-/**
- * `css` with every length in a viewport unit the picture reads wrongly as the
- * px it comes to in a frame `width` by `height` css px. The picture's own
- * viewport is as tall as the whole document, which would stretch them. Only
- * numbers are read: names, as a class `.h-\[50vh\]` or a variable
- * `--a-50vh`, strings, `url(...)`, `@` and `#` names and comments stay as
- * they are. A long text's result is kept for the next time it is asked.
- */
-export function viewportUnits(css: string, height: number, width: number): string {
-  if (css.length < KEPT_FROM) return scanUnits(css, height, width);
-  const kept = keptUnits.find((one) => one.height === height && one.width === width && one.css === css);
-  if (kept) return kept.out;
-  const out = scanUnits(css, height, width);
-  keptUnits = [...keptUnits.slice(-3), { css, height, width, out }];
-  return out;
-}
-
-/** `viewportUnits`, read through once. */
-function scanUnits(css: string, height: number, width: number): string {
-  let out = "";
-  /** How far `out` has `css` in it. */
-  let written = 0;
-  let at = 0;
-  while (at < css.length) {
-    const code = css.charCodeAt(at);
-    let end = at + 1;
-    if (code === 34 || code === 39) end = stringEnd(css, at);
-    else if (code === 47 && css.charCodeAt(at + 1) === 42) {
-      const close = css.indexOf("*/", at + 2);
-      end = close < 0 ? css.length : close + 2;
-    } else if ((code === 64 || code === 35) && (inName(css.charCodeAt(at + 1)) || escapeAt(css, at + 1))) end = nameEnd(css, at + 1);
-    else if (identAt(css, at)) {
-      end = nameEnd(css, at);
-      if (end - at === 3 && css.charCodeAt(end) === 40 && css.slice(at, end).toLowerCase() === "url") {
-        // Its address as it is, quoted or not, up to its `)`.
-        end++;
-        while (css.charCodeAt(end) === 32) end++;
-        const quote = css.charCodeAt(end);
-        if (quote === 34 || quote === 39) end = stringEnd(css, end);
-        end = Math.min(unescaped(css, end, ")") + 1, css.length);
-      }
-    } else if (isDigit(code) || code === DOT || code === PLUS || code === MINUS) {
-      const amount = numberEnd(css, at);
-      if (amount > at) {
-        end = identAt(css, amount) ? nameEnd(css, amount) : amount;
-        const size = end - amount >= 2 ? viewportSize(css.slice(amount, end), height, width) : null;
-        if (size !== null) {
-          out += `${css.slice(written, at)}${Math.round(Number(css.slice(at, amount)) * size) / 100}px`;
-          written = end;
-        }
-      }
-    }
-    at = end;
-  }
-  return written === 0 ? css : out + css.slice(written);
-}
-
-/**
- * The body of the page in `doc`, where the page scrolls in it and not in its
- * document: the root's overflow went to the viewport, so the body keeps its
- * own, which scrolls up and down. Null where the document scrolls.
- */
-export function bodyScroller(doc: Document, view: Window): HTMLElement | null {
-  const { body } = doc;
-  if (!body || viewportOverflow(doc, view) !== doc.documentElement) return null;
-  const { overflowY } = view.getComputedStyle(body);
-  // One that clips makes no scroll container.
-  return cuts(overflowY) && overflowY !== "clip" ? body : null;
-}
-
-/** How far down the page in `doc` is scrolled, in its document and in a body that scrolls, in css px. */
-export function scrollOf(doc: Document, view: Window): number {
-  return view.scrollY + (bodyScroller(doc, view)?.scrollTop ?? 0);
-}
-
-/** How tall the page in `doc` is laid out in its copy, a body that scrolls laid out whole, in css px. */
-function heightOf(doc: Document, view: Window): number {
-  const full = doc.documentElement.scrollHeight;
-  const body = bodyScroller(doc, view);
-  if (!body) return full;
-  return Math.max(full, body.getBoundingClientRect().top + view.scrollY + body.clientTop + body.scrollHeight);
-}
-
-/**
- * Lay the copy of a body that scrolls, `copy`, out whole, cut off at its
- * sides only, as it shows past the viewport. It stays a formatting context of
- * its own, so its content's margins lay out as the page's do.
- */
-function unscroll(copy: Element, body: HTMLElement, view: Window): void {
-  const style = view.getComputedStyle(body);
-  const own = style.display === "block" ? ";display:flow-root !important" : "";
-  copy.setAttribute("style", `${copy.getAttribute("style") ?? ""};overflow-x:clip !important;overflow-y:visible !important${own}`);
-}
-
-/** The picture of a page as an svg, `width` by `height` css px, and its markup's address. */
-export interface Picture {
-  src: string;
-  width: number;
-  height: number;
-  /** The stretch of the document whose pictures it shows, or null where the page has none to show. */
-  span: Span | null;
-  /** What the frame may not read near the band, drawn by hand over it. */
-  overlay: Overlay | null;
-}
-
-/** Is `target` a picture or a video? Told apart by what it has, as the frame's elements are not of this window's classes. */
-function isMedia(target: EventTarget | null): target is HTMLImageElement | HTMLVideoElement {
-  return target !== null && "currentSrc" in target;
-}
-
-/** Is a load of `target`, in a page scrolled `scrollY`, one of a picture or video that meets `span`? */
-function nearLoad(target: EventTarget | null, scrollY: number, span: Span): boolean {
-  if (!isMedia(target)) return false;
-  return meets(target.getBoundingClientRect(), scrollY, span);
-}
-
-/**
- * The whole page in `frame` as an svg as tall as the document, laid out as
- * the frame lays it out, or null where it is out of reach. Its viewport
- * lengths and the root's height are the frame's, and what is fixed to the
- * screen is left out. The pictures near the band, `band` of the document's
- * css px tall under the viewport, are in it, and `loaded` is told when one
- * comes that was not there yet.
- */
-export function pictureOf(frame: HTMLIFrameElement, band = 0, loaded: () => void = () => {}): Picture | null {
-  const doc = frame.contentDocument;
-  const view = frame.contentWindow;
-  if (!doc?.documentElement || !view || view.innerWidth <= 0) return null;
-  const { innerWidth: width, innerHeight: tall } = view;
-  const scrolled = scrollOf(doc, view);
-  const span = bandSpan(scrolled, tall, band);
-  const media = bandMedia(doc, view, span, loaded, scrolled);
-  /** What goes into the copies of the pictures, once the copy's viewport lengths are px: data has none. */
-  const puts: (() => void)[] = [];
-  /** The copies of what shows over a picture the frame may not read. */
-  const above: Element[] = [];
-  const copy = copyPage(
-    frame,
-    (node) => view.getComputedStyle(node).position === "fixed",
-    (node, copied) => {
-      const put = media.fills.get(node);
-      if (put) puts.push(() => put(copied));
-      if (media.above.has(node)) above.push(copied);
-    },
+function isStyledElement(node: Element): node is HTMLElement {
+  return (
+    isHtmlNamespace(node) &&
+    "style" in node &&
+    typeof node.style === "object" &&
+    node.style !== null &&
+    "setProperty" in node.style
   );
-  if (!copy) return null;
-  for (const style of copy.querySelectorAll("style")) {
-    style.textContent = viewportUnits(style.textContent ?? "", tall, width);
-  }
-  for (const node of copy.querySelectorAll("[style]")) {
-    node.setAttribute("style", viewportUnits(node.getAttribute("style") ?? "", tall, width));
-  }
-  for (const put of puts) put();
-  const scroller = bodyScroller(doc, view);
-  const body = scroller ? copy.querySelector("body") : null;
-  if (scroller && body) unscroll(body, scroller, view);
-  const full = Math.max(heightOf(doc, view), tall);
-  // The root as tall as the frame's, so a body at 100% is too, as the picture's own viewport is not.
-  // Its box has the root's own zoom in it already, which its zoomed height would add again.
-  const root = doc.documentElement.getBoundingClientRect().height / ownZoom(doc, view);
-  const sized = rootSize(doc, view);
-  const zoom = layoutZoom(view);
-  const zoomed = rootZoom(doc, view, zoom);
-  copy.setAttribute("style", `${copy.getAttribute("style") ?? ""};${sized};height:${root}px !important${zoomed}`);
-  const markup = new XMLSerializer().serializeToString(copy);
-  // A page with no pictures anywhere needs no new picture as it scrolls.
-  const shows = doc.querySelector(MEDIA) !== null || /url\(\s*(?!["']?data:|&quot;data:)/i.test(markup);
-  const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-  return {
-    src: svgUrl(drawing(markup, width, full, sized, zoom)),
-    width,
-    height: full,
-    span: shows ? span : null,
-    overlay: overlayOf(media.unread, span, width, ratio, above.length > 0 ? svgUrl(drawing(aboveOnly(copy, above), width, full, sized, zoom)) : null),
-  };
 }
 
-/** The markup of `copy` with all of it hidden but `shown`, which is laid out and drawn as before. */
-function aboveOnly(copy: Element, shown: Element[]): string {
-  const restyle = (node: Element, css: string) => node.setAttribute("style", `${node.getAttribute("style") ?? ""};${css}`);
-  restyle(copy, "visibility:hidden !important");
-  for (const node of shown) restyle(node, "visibility:visible !important");
-  return new XMLSerializer().serializeToString(copy);
+function isStyleSheet(value: unknown): value is CSSStyleSheet {
+  return typeof value === "object" && value !== null && "replaceSync" in value && typeof value.replaceSync === "function";
+}
+
+function scrollOf(doc: Document, view: Window): { x: number; y: number; body: boolean } {
+  if (isBodyScroller(doc, view) && doc.body) {
+    return { x: doc.body.scrollLeft, y: doc.body.scrollTop, body: true };
+  }
+  return { x: view.scrollX, y: view.scrollY, body: false };
+}
+
+interface ReadSheet {
+  css: string;
+  baseURL: string | null;
+  media: string;
+}
+
+function readSheet(sheet: CSSStyleSheet): ReadSheet | null {
+  try {
+    const css = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n");
+    return { css, baseURL: sheet.href, media: sheet.media?.mediaText ?? "" };
+  } catch {
+    return null;
+  }
+}
+
+function makeSheet(targetWin: Window, css: string, baseURL: string | null, media = ""): CSSStyleSheet | null {
+  const ctor: unknown = Reflect.get(targetWin, "CSSStyleSheet");
+  if (typeof ctor !== "function") return null;
+  const wrapped = media && media !== "all" ? `@media ${media} {\n${css}\n}` : css;
+  const build = (args: unknown[], text: string): CSSStyleSheet | null => {
+    try {
+      const sheet: unknown = Reflect.construct(ctor, args);
+      if (!isStyleSheet(sheet)) return null;
+      sheet.replaceSync(text);
+      return sheet;
+    } catch {
+      return null;
+    }
+  };
+  const init: CSSStyleSheetInit = {};
+  if (baseURL) init.baseURL = baseURL;
+  if (media) init.media = media;
+  return (baseURL || media ? build([init], css) : null) ?? build([], wrapped);
+}
+
+function syncAttributes(from: Element, to: Element): void {
+  const liveNames = new Set<string>();
+  for (const attr of Array.from(from.attributes)) {
+    liveNames.add(attr.name);
+    if (to.getAttribute(attr.name) !== attr.value) to.setAttribute(attr.name, attr.value);
+  }
+  for (const attr of Array.from(to.attributes)) {
+    if (!liveNames.has(attr.name)) to.removeAttribute(attr.name);
+  }
+}
+
+function copyShadow(liveHost: Element, clonedHost: Element, targetDoc: Document, targetWin: Window): void {
+  const liveRoot = liveHost.shadowRoot;
+  if (!liveRoot) return;
+  let clonedRoot: ShadowRoot;
+  try {
+    clonedRoot = clonedHost.shadowRoot ?? clonedHost.attachShadow({ mode: "open" });
+  } catch {
+    return;
+  }
+  clonedRoot.replaceChildren(...Array.from(liveRoot.childNodes, (child) => targetDoc.importNode(child, true)));
+  for (const script of Array.from(clonedRoot.querySelectorAll("script, noscript"))) script.remove();
+  if (liveRoot.adoptedStyleSheets?.length) {
+    const sheets: CSSStyleSheet[] = [];
+    for (const sheet of liveRoot.adoptedStyleSheets) {
+      if (sheet.disabled) continue;
+      const read = readSheet(sheet);
+      if (!read) continue;
+      const built = makeSheet(targetWin, read.css, read.baseURL, read.media);
+      if (built) sheets.push(built);
+    }
+    clonedRoot.adoptedStyleSheets = sheets;
+  }
+}
+
+function syncHeadLinks(
+  liveDoc: Document,
+  targetDoc: Document,
+  targetHead: HTMLHeadElement,
+  externalLinks: readonly HTMLLinkElement[],
+  state: MirrorState,
+): void {
+  const baseHref = liveDoc.baseURI ?? "";
+  const linkKey = externalLinks
+    .map((link) => `${link.href}|${link.media}|${link.crossOrigin ?? ""}|${link.referrerPolicy}`)
+    .join("\n");
+  if (baseHref === state.baseHref && linkKey === state.linkKey) return;
+  const hadFallback = targetHead.querySelector("style[data-devknobs-mirror]") !== null;
+  const nodes: Node[] = [];
+  if (baseHref) {
+    const base = targetDoc.createElement("base");
+    base.href = baseHref;
+    nodes.push(base);
+  }
+  for (const link of externalLinks) {
+    const copy = targetDoc.createElement("link");
+    copy.rel = "stylesheet";
+    copy.href = link.href;
+    if (link.media) copy.media = link.media;
+    if (link.crossOrigin !== null) copy.crossOrigin = link.crossOrigin;
+    if (link.referrerPolicy) copy.referrerPolicy = link.referrerPolicy;
+    nodes.push(copy);
+  }
+  targetHead.replaceChildren(...nodes);
+  state.baseHref = baseHref;
+  state.linkKey = linkKey;
+  if (hadFallback) state.cssKey = null;
+}
+
+function syncAdoptedSheets(
+  targetDoc: Document,
+  targetWin: Window,
+  targetHead: HTMLHeadElement,
+  orderedSheets: readonly ReadSheet[],
+  state: MirrorState,
+): void {
+  const cssKey = orderedSheets.map((s) => `${s.baseURL ?? ""}\0${s.media}\0${s.css}`).join("\0\0");
+  if (cssKey === state.cssKey) return;
+  const adopted: CSSStyleSheet[] = [];
+  for (const { css, baseURL, media } of orderedSheets) {
+    const built = makeSheet(targetWin, css, baseURL, media);
+    if (built) adopted.push(built);
+  }
+  const hideBar = makeSheet(targetWin, MIRROR_CSS, null);
+  if (hideBar) adopted.push(hideBar);
+  if (adopted.length > 0 && "adoptedStyleSheets" in targetDoc) {
+    targetDoc.adoptedStyleSheets = adopted;
+  } else {
+    let fallback = targetHead.querySelector<HTMLStyleElement>("style[data-devknobs-mirror]");
+    if (!fallback) {
+      fallback = targetDoc.createElement("style");
+      fallback.setAttribute("data-devknobs-mirror", "");
+      targetHead.appendChild(fallback);
+    }
+    const text = orderedSheets.map((s) => (s.media && s.media !== "all" ? `@media ${s.media} {\n${s.css}\n}` : s.css));
+    fallback.textContent = [...text, MIRROR_CSS].join("\n");
+  }
+  state.cssKey = cssKey;
+}
+
+/**
+ * Sync the inert mirror document to match `frame`'s live DOM, CSSOM rules,
+ * adopted sheets, cross-origin `<link rel="stylesheet">` tags, canvases,
+ * videos, form state and open shadow roots. Keeps `<html>` and `<head>`
+ * persistent across syncs so cross-origin stylesheets never reload and scroll
+ * position stays steady.
+ */
+export function syncMirror(
+  frame: HTMLIFrameElement,
+  mirror: HTMLIFrameElement,
+  state: MirrorState = emptyMirrorState(),
+): boolean {
+  const liveDoc = frame.contentDocument;
+  const liveWin = frame.contentWindow;
+  const targetDoc = mirror.contentDocument;
+  const targetWin = mirror.contentWindow;
+  if (!liveDoc?.documentElement || !liveDoc.body || !liveWin || !targetDoc || !targetWin || liveWin.innerWidth <= 0) {
+    return false;
+  }
+
+  // Match standards vs quirks mode without document.write() so sites enforcing
+  // `require-trusted-types-for 'script'` (such as x.com and YouTube) never throw
+  // a TrustedHTML error or log a CSP violation.
+  if (targetDoc.compatMode !== liveDoc.compatMode) {
+    targetDoc.open();
+    if (liveDoc.compatMode === "CSS1Compat") targetWin.stop();
+    else targetDoc.close();
+    state.baseHref = "";
+    state.linkKey = "";
+    state.cssKey = null;
+  }
+
+  let targetHtml = targetDoc.documentElement;
+  if (!targetHtml) {
+    targetHtml = targetDoc.createElement("html");
+    targetDoc.appendChild(targetHtml);
+  }
+  syncAttributes(liveDoc.documentElement, targetHtml);
+
+  let targetHead = targetDoc.head;
+  if (!targetHead) {
+    targetHead = targetDoc.createElement("head");
+    targetHtml.insertBefore(targetHead, targetHtml.firstChild);
+  }
+
+  const ownerSheets = new Set<Node>();
+  const orderedSheets: ReadSheet[] = [];
+  const externalLinks: HTMLLinkElement[] = [];
+  for (const sheet of Array.from(liveDoc.styleSheets)) {
+    if (sheet.disabled) {
+      if (sheet.ownerNode) ownerSheets.add(sheet.ownerNode);
+      continue;
+    }
+    const read = readSheet(sheet);
+    if (read) {
+      orderedSheets.push(read);
+      if (sheet.ownerNode) ownerSheets.add(sheet.ownerNode);
+    } else if (isElement(sheet.ownerNode) && isHtmlTag(sheet.ownerNode, "link")) {
+      externalLinks.push(sheet.ownerNode);
+    }
+  }
+  for (const sheet of liveDoc.adoptedStyleSheets ?? []) {
+    if (sheet.disabled) continue;
+    const read = readSheet(sheet);
+    if (read) orderedSheets.push(read);
+  }
+
+  syncHeadLinks(liveDoc, targetDoc, targetHead, externalLinks, state);
+  syncAdoptedSheets(targetDoc, targetWin, targetHead, orderedSheets, state);
+
+  const liveBody = liveDoc.body;
+  const clonedBody = targetDoc.importNode(liveBody, true);
+  const liveAll = liveBody.getElementsByTagName("*");
+  const clonedAll = clonedBody.getElementsByTagName("*");
+  const removeNodes: Element[] = [];
+  const canvasCopies: [HTMLCanvasElement, HTMLCanvasElement][] = [];
+  const videoSnapshots: [HTMLVideoElement, Element][] = [];
+
+  for (let i = 0; i < liveAll.length; i++) {
+    const liveEl = liveAll[i];
+    const clonedEl = clonedAll[i];
+    if (!liveEl || !clonedEl) continue;
+
+    if (ownerSheets.has(liveEl) || liveEl.localName === "script" || liveEl.localName === "noscript" || isMarked(liveEl)) {
+      removeNodes.push(clonedEl);
+      continue;
+    }
+
+    if (liveEl.localName === "iframe") {
+      clonedEl.removeAttribute("src");
+      clonedEl.removeAttribute("srcdoc");
+      continue;
+    }
+
+    if (isHtmlTag(clonedEl, "img")) {
+      clonedEl.loading = "eager";
+      clonedEl.decoding = "sync";
+    } else if (isHtmlTag(clonedEl, "audio")) {
+      clonedEl.removeAttribute("autoplay");
+      clonedEl.muted = true;
+    } else if (isHtmlTag(liveEl, "video") && isHtmlTag(clonedEl, "video")) {
+      clonedEl.removeAttribute("autoplay");
+      clonedEl.muted = true;
+      if (liveEl.readyState >= 2 && liveEl.videoWidth > 0 && liveEl.videoHeight > 0) {
+        videoSnapshots.push([liveEl, clonedEl]);
+      }
+    } else if (isHtmlTag(liveEl, "canvas") && isHtmlTag(clonedEl, "canvas")) {
+      canvasCopies.push([liveEl, clonedEl]);
+    } else if (isHtmlTag(liveEl, "input") && isHtmlTag(clonedEl, "input")) {
+      if (liveEl.type !== "file") clonedEl.value = liveEl.value;
+      clonedEl.checked = liveEl.checked;
+    } else if (isHtmlTag(liveEl, "textarea") && isHtmlTag(clonedEl, "textarea")) {
+      clonedEl.value = liveEl.value;
+    } else if (isHtmlTag(liveEl, "select") && isHtmlTag(clonedEl, "select")) {
+      clonedEl.selectedIndex = liveEl.selectedIndex;
+    }
+
+    if (liveEl.shadowRoot) copyShadow(liveEl, clonedEl, targetDoc, targetWin);
+
+    if (isStyledElement(clonedEl)) {
+      const { position } = liveWin.getComputedStyle(liveEl);
+      if (position === "fixed") {
+        clonedEl.style.setProperty("display", "none", "important");
+      } else if (position === "sticky") {
+        clonedEl.style.setProperty("position", "relative", "important");
+        clonedEl.style.setProperty("inset", "auto", "important");
+      }
+    }
+  }
+
+  for (const node of removeNodes) node.remove();
+
+  for (const [liveVideo, clonedVideo] of videoSnapshots) {
+    try {
+      const snap = targetDoc.createElement("canvas");
+      snap.width = liveVideo.videoWidth;
+      snap.height = liveVideo.videoHeight;
+      snap.className = clonedVideo.className;
+      const inline = clonedVideo.getAttribute("style");
+      if (inline) snap.setAttribute("style", inline);
+      snap.style.width ||= `${liveVideo.getBoundingClientRect().width}px`;
+      snap.style.height ||= `${liveVideo.getBoundingClientRect().height}px`;
+      snap.getContext("2d")?.drawImage(liveVideo, 0, 0, snap.width, snap.height);
+      clonedVideo.replaceWith(snap);
+    } catch {
+      // Cross-origin video: keep poster/element without autoplay.
+    }
+  }
+
+  if (targetDoc.body) targetDoc.body.replaceWith(clonedBody);
+  else targetHtml.appendChild(clonedBody);
+
+  for (const [liveCanvas, clonedCanvas] of canvasCopies) {
+    if (liveCanvas.width <= 0 || liveCanvas.height <= 0) continue;
+    try {
+      clonedCanvas.width = liveCanvas.width;
+      clonedCanvas.height = liveCanvas.height;
+      clonedCanvas.getContext("2d")?.drawImage(liveCanvas, 0, 0);
+    } catch {
+      // Tainted canvas cannot be drawn.
+    }
+  }
+
+  return true;
+}
+
+function isScrollableOverflow(overflow: string): boolean {
+  return overflow === "auto" || overflow === "scroll" || overflow === "overlay";
+}
+
+function canAdvance(delta: number, pos: number, size: number, client: number): boolean {
+  if (size <= client + 1) return false;
+  return delta > 0 ? pos < size - client - 1 : pos > 1;
+}
+
+function canConsumeAxis(
+  delta: number,
+  overflow: string,
+  overscroll: string,
+  pos: number,
+  size: number,
+  client: number,
+): boolean {
+  if (delta === 0 || !isScrollableOverflow(overflow) || size <= client + 1) return false;
+  return canAdvance(delta, pos, size, client) || (overscroll !== "" && overscroll !== "auto");
+}
+
+/** Whether any ancestor in `path` before `scroller` can consume the wheel delta natively. */
+function hasNestedScroller(
+  path: readonly EventTarget[],
+  scroller: Element,
+  doc: Document,
+  view: Window,
+  dx: number,
+  dy: number,
+): boolean {
+  for (const item of path) {
+    if (!item || item === scroller || item === doc.documentElement || item === doc || item === view) break;
+    if (!isElement(item)) continue;
+    const style = view.getComputedStyle(item);
+    if (canConsumeAxis(dy, style.overflowY, style.overscrollBehaviorY, item.scrollTop, item.scrollHeight, item.clientHeight)) {
+      return true;
+    }
+    if (canConsumeAxis(dx, style.overflowX, style.overscrollBehaviorX, item.scrollLeft, item.scrollWidth, item.clientWidth)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Effective overflow per axis for the root viewport (propagating from `body` when `html` is `visible`). */
+function rootOverflow(doc: Document, view: Window, bodyScrolls: boolean): { x: string; y: string } {
+  if (bodyScrolls && doc.body) {
+    const style = view.getComputedStyle(doc.body);
+    return { x: style.overflowX, y: style.overflowY };
+  }
+  const htmlStyle = view.getComputedStyle(doc.documentElement);
+  const bodyStyle = doc.body ? view.getComputedStyle(doc.body) : null;
+  const resolve = (htmlVal: string, bodyVal: string | undefined) => (htmlVal === "visible" && bodyVal ? bodyVal : htmlVal);
+  return { x: resolve(htmlStyle.overflowX, bodyStyle?.overflowX), y: resolve(htmlStyle.overflowY, bodyStyle?.overflowY) };
+}
+
+function allowsUserScroll(overflow: string, bodyScrolls: boolean): boolean {
+  if (bodyScrolls) return isScrollableOverflow(overflow);
+  return overflow !== "hidden" && overflow !== "clip";
+}
+
+function isRelevantMutation(records: readonly MutationRecord[]): boolean {
+  for (const rec of records) {
+    if (isElement(rec.target)) {
+      const tag = rec.target.localName;
+      if (tag === "title" || tag === "meta" || tag === "script" || isMarked(rec.target)) continue;
+    }
+    return true;
+  }
+  return false;
 }
 
 export interface Underbar {
@@ -386,236 +528,281 @@ export interface Underbar {
   show(rect: Rect | null, zoom: number, look: Look | null): void;
   /** Follow the page's scroll. */
   move(): void;
-  /** Picture the page again: a knob changed how it looks. */
+  /** Sync the mirror again: a knob or load changed how the page looks. */
   refresh(): void;
   remove(): void;
 }
 
-/** The band under the viewport of `frame`, in `glass`, under the bars. */
+/** The band under the viewport of `frame`, in `glass`, sitting beneath the live frame and browser bars. */
 export function createUnderbar(glass: HTMLElement, frame: HTMLIFrameElement): Underbar {
   const band = el("div", "underbar");
   band.setAttribute("aria-hidden", "true");
   band.hidden = true;
-  glass.append(band);
-  let image: HTMLImageElement | null = null;
-  let picture: Picture | null = null;
-  /** What the frame may not read near the band, over the picture. */
-  let cover: HTMLCanvasElement | null = null;
-  /** What the picture was taken of: the page, its viewport and the document's height. */
+  if (typeof glass.insertBefore === "function" && "firstChild" in glass) {
+    glass.insertBefore(band, glass.firstChild);
+  } else {
+    glass.append(band);
+  }
+
+  let mirror: HTMLIFrameElement | null = null;
+  let mirrorState = emptyMirrorState();
   let taken = "";
+  let lastHeight = -1;
   let watched: Document | null = null;
   let observer: MutationObserver | null = null;
+  let wheelWin: Window | null = null;
+  let wheelDoc: Document | null = null;
   let changed = true;
   let waiting = 0;
-  let painting = false;
   let last = 0;
+  let lastScroll = 0;
+  let scrollStart = 0;
   let cost = 0;
-  /** The band's width and height, in the screen's css px. */
-  let wide = 0;
-  let high = 0;
+  let overlap = 0;
+  let placedKey = "";
 
-  /** Picture the page again: it changed, or the pictures near the band did. */
-  const again = () => {
-    changed = true;
-    soon();
-  };
-  // A font of the page pictured that comes after its picture is in the next one, which the page may not change again to ask for. Those that come together take one picture, as `soon` spaces them.
-  const stopFonts = onFontArrive((doc) => {
-    if (doc === watched) again();
-  });
-  /** The band's height in the document's css px, `across` of them as wide as the band. */
-  const bandOf = (across: number) => (wide > 0 ? (high * across) / wide : 0);
-  /** A picture or video near the band came in or shows another frame, which no change to the page tells of. */
-  const onLoad = (event: Event) => {
-    // A video the cover draws at each of its frames shows them all: one that loops seeks and plays again at each turn.
-    if (picture?.overlay?.live.some((one) => one.live === event.target)) return;
-    try {
-      const view = frame.contentWindow;
-      const doc = frame.contentDocument;
-      if (!view || !doc || band.hidden) return;
-      const scrolled = scrollOf(doc, view);
-      const span = bandSpan(scrolled, view.innerHeight, bandOf(view.innerWidth));
-      if (nearLoad(event.target, scrolled, span)) again();
-    } catch {
-      // The frame went to another origin.
-    }
-  };
-  /** A body that scrolls moved, which the frame's window does not hear of. */
-  const onScroll = (event: Event) => {
-    if (event.target === watched?.body) move();
-  };
-  /** Let go of the px of `canvas`, where there is one. */
-  const spend = (canvas: HTMLCanvasElement | null) => {
-    if (!canvas) return;
-    canvas.width = 0;
-    canvas.height = 0;
-  };
-  /** What shows over the pictures on the cover, drawn once, kept while a video on it plays. */
-  let raised: HTMLCanvasElement | null = null;
-  const dropCover = () => {
-    spend(raised);
-    raised = null;
-    if (!cover) return;
-    cover.remove();
-    cover.width = 0;
-    cover.height = 0;
-    cover = null;
-  };
-  /** Draw each video that plays on `overlay` again at each of its frames, for as long as it is the cover. */
-  const follow = (overlay: Overlay) => {
-    for (const one of overlay.live) {
-      const video = one.live;
-      if (!video) continue;
-      const ask = () => {
-        if (typeof video.requestVideoFrameCallback === "function") video.requestVideoFrameCallback(step);
-        else window.requestAnimationFrame(step);
-      };
-      const step = () => {
-        if (cover !== overlay.canvas) return;
-        if (!band.hidden) redrawLive(overlay, one, raised);
-        ask();
-      };
-      ask();
-    }
-  };
-
-  const keyOf = (): string | null => {
+  const frameContent = (): { doc: Document; view: Window } | null => {
     try {
       const doc = frame.contentDocument;
       const view = frame.contentWindow;
-      if (!doc?.documentElement || !view) return null;
-      if (doc !== watched) {
-        observer?.disconnect();
-        for (const type of LOADS) watched?.removeEventListener(type, onLoad, true);
-        watched?.removeEventListener("scroll", onScroll, true);
-        const next = new MutationObserver(again);
-        next.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
-        // Loads go on in the capture, as they do not bubble.
-        for (const type of LOADS) doc.addEventListener(type, onLoad, true);
-        // A scroll does not bubble either.
-        doc.addEventListener("scroll", onScroll, true);
-        observer = next;
-        watched = doc;
-        changed = true;
-        // The last page's picture never shows under the next one.
-        image?.remove();
-        image = null;
-        picture = null;
-        dropCover();
-        taken = "";
-      }
-      return `${view.innerWidth}|${view.innerHeight}|${heightOf(doc, view)}`;
+      return doc?.documentElement && view ? { doc, view } : null;
     } catch {
       return null;
     }
   };
 
-  const move = () => {
-    if (band.hidden || !image || !picture) return;
+  const cancelWait = () => {
+    clearTimeout(waiting);
+    waiting = 0;
+  };
+
+  const stopObserver = () => {
+    observer?.disconnect();
+    observer = null;
+    watched = null;
+  };
+
+  const clearMirror = () => {
+    stopObserver();
+    mirror?.remove();
+    mirror = null;
+    mirrorState = emptyMirrorState();
+    taken = "";
+    lastHeight = -1;
+    changed = true;
+  };
+
+  const ensureMirror = (): HTMLIFrameElement => {
+    if (mirror) return mirror;
+    const node = document.createElement("iframe");
+    node.setAttribute("sandbox", "allow-same-origin");
+    node.setAttribute("aria-hidden", "true");
+    node.setAttribute("tabindex", "-1");
+    band.append(node);
+    mirror = node;
+    mirrorState = emptyMirrorState();
+    return node;
+  };
+
+  const syncFrameStyle = (node: HTMLIFrameElement, view: Window) => {
+    const w = `${view.innerWidth}px`;
+    const h = `${view.innerHeight}px`;
+    if (node.style.width !== w) node.style.width = w;
+    if (node.style.height !== h) node.style.height = h;
+    if (node.style.zoom !== frame.style.zoom) node.style.zoom = frame.style.zoom;
+    if (node.style.colorScheme !== frame.style.colorScheme) node.style.colorScheme = frame.style.colorScheme;
+    if (node.style.filter !== frame.style.filter) node.style.filter = frame.style.filter;
+  };
+
+  const keyOf = (): string | null => {
+    const live = frameContent();
+    if (!live) return null;
+    const { doc, view } = live;
+    if (doc !== watched) {
+      stopObserver();
+      if (typeof MutationObserver === "function") {
+        const next = new MutationObserver((records) => {
+          if (!isRelevantMutation(records)) return;
+          changed = true;
+          soon();
+        });
+        next.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+        observer = next;
+      }
+      watched = doc;
+      changed = true;
+      taken = "";
+      lastHeight = -1;
+      mirrorState = emptyMirrorState();
+    }
+    const height = doc.documentElement.scrollHeight;
+    if (lastHeight !== -1 && height !== lastHeight) changed = true;
+    lastHeight = height;
+    return [view.innerWidth, frame.style.zoom, frame.style.colorScheme, frame.style.filter].join("|");
+  };
+
+  const syncScroll = () => {
+    if (band.hidden || !mirror) return;
+    const live = frameContent();
+    if (!live) return;
     try {
-      const view = frame.contentWindow;
-      const doc = frame.contentDocument;
-      if (!view || !doc) return;
-      const scale = wide / picture.width;
+      const mDoc = mirror.contentDocument;
+      const mWin = mirror.contentWindow;
+      if (!mDoc || !mWin) return;
+      const { doc, view } = live;
       const scrolled = scrollOf(doc, view);
-      const shift = bandShift(scrolled, view.innerHeight, scale);
-      image.style.transform = `translate3d(0, ${shift}px, 0)`;
-      if (cover && picture.overlay) cover.style.transform = `translate3d(0, ${shift + picture.overlay.span.top * scale}px, 0)`;
-      // Scrolled past the pictures read for the band: read those it meets now.
-      if (picture.span && !inSpan(picture.span, scrolled, view.innerHeight, bandOf(picture.width))) again();
+      const targetX = scrolled.x;
+      const targetY = bandScrollTarget(scrolled.y, view.innerHeight, overlap);
+      let actualX = 0;
+      let actualY = 0;
+      if (scrolled.body && mDoc.body) {
+        if (typeof mDoc.body.scrollTo === "function") {
+          mDoc.body.scrollTo({ left: targetX, top: Math.max(0, targetY), behavior: "instant" });
+        } else {
+          mDoc.body.scrollLeft = targetX;
+          mDoc.body.scrollTop = Math.max(0, targetY);
+        }
+        actualX = mDoc.body.scrollLeft;
+        actualY = mDoc.body.scrollTop;
+      } else {
+        mWin.scrollTo({ left: targetX, top: Math.max(0, targetY), behavior: "instant" });
+        actualX = mWin.scrollX;
+        actualY = mWin.scrollY;
+      }
+      const dx = bandResidual(actualX, targetX);
+      const dy = bandResidual(actualY, targetY);
+      const transform = Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 ? "" : `translate3d(${dx}px, ${dy}px, 0)`;
+      if (mirror.style.transform !== transform) mirror.style.transform = transform;
     } catch {
       // The frame went to another origin.
     }
   };
 
-  const paint = async () => {
+  const recordScroll = () => {
+    const now = performance.now();
+    if (now - lastScroll >= SCROLL_SETTLE) scrollStart = now;
+    lastScroll = now;
+  };
+
+  const onWheel = (event: WheelEvent) => {
+    if (band.hidden || !mirror || event.defaultPrevented || event.ctrlKey || event.metaKey) return;
+    const live = frameContent();
+    if (!live) return;
+    try {
+      const { doc, view } = live;
+      const bodyScrolls = isBodyScroller(doc, view);
+      const scroller: Element = bodyScrolls && doc.body ? doc.body : (doc.scrollingElement ?? doc.documentElement);
+      const rootStyle = view.getComputedStyle(scroller);
+      if (rootStyle.scrollSnapType && rootStyle.scrollSnapType.includes("mandatory")) return;
+
+      let dx = event.deltaX;
+      let dy = event.deltaY;
+      if (event.deltaMode === 1) {
+        const line = Number.parseFloat(rootStyle.fontSize) || 16;
+        dx *= line * 2.5;
+        dy *= line * 2.5;
+      } else if (event.deltaMode === 2) {
+        dx *= view.innerWidth * 0.875;
+        dy *= view.innerHeight * 0.875;
+      }
+      if (dx === 0 && dy === 0) return;
+
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      const targets = path.length > 0 ? path : event.target ? [event.target] : [];
+      if (hasNestedScroller(targets, scroller, doc, view, dx, dy)) return;
+
+      const overflow = rootOverflow(doc, view, bodyScrolls);
+      const scrollX = allowsUserScroll(overflow.x, bodyScrolls) ? dx : 0;
+      const scrollY = allowsUserScroll(overflow.y, bodyScrolls) ? dy : 0;
+      const movesX = scrollX !== 0 && canAdvance(scrollX, scroller.scrollLeft, scroller.scrollWidth, scroller.clientWidth);
+      const movesY = scrollY !== 0 && canAdvance(scrollY, scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight);
+      if (!movesX && !movesY) return;
+
+      event.preventDefault();
+      recordScroll();
+      if (bodyScrolls && doc.body) {
+        doc.body.scrollBy({ left: movesX ? scrollX : 0, top: movesY ? scrollY : 0, behavior: "instant" });
+      } else {
+        view.scrollBy({ left: movesX ? scrollX : 0, top: movesY ? scrollY : 0, behavior: "instant" });
+      }
+      syncScroll();
+    } catch {
+      // The frame went to another origin.
+    }
+  };
+
+  const bindWheel = (on: boolean) => {
+    const live = on ? frameContent() : null;
+    const nextWin = live?.view ?? null;
+    const nextDoc = live?.doc ?? null;
+    if (wheelWin === nextWin && wheelDoc === nextDoc) return;
+    if (wheelWin) {
+      try {
+        wheelWin.removeEventListener("wheel", onWheel);
+      } catch {
+        // Ignore cross-origin or detached window cleanup errors.
+      }
+    }
+    wheelWin = nextWin;
+    wheelDoc = nextDoc;
+    if (wheelWin && typeof wheelWin.addEventListener === "function") {
+      try {
+        wheelWin.addEventListener("wheel", onWheel, { passive: false });
+      } catch {
+        wheelWin = null;
+        wheelDoc = null;
+      }
+    }
+  };
+
+  const paint = (force = false, precomputedKey?: string) => {
     waiting = 0;
-    if (band.hidden || painting) return;
-    const key = keyOf();
+    if (band.hidden) return;
+    const key = precomputedKey ?? keyOf();
     if (key === null) {
-      image?.remove();
-      image = null;
-      picture = null;
-      dropCover();
+      clearMirror();
       return;
     }
-    if (!changed && key === taken) return;
-    painting = true;
+    const view = frame.contentWindow;
+    if (!view) return;
+    const node = ensureMirror();
+    syncFrameStyle(node, view);
+    if (!changed && key === taken) {
+      syncScroll();
+      return;
+    }
+    if (!force && key === taken && lastScroll > 0) {
+      const now = performance.now();
+      const sinceBase = now - Math.max(last, scrollStart);
+      if (now - lastScroll < SCROLL_SETTLE && sinceBase < SCROLL_MAX_WAIT) {
+        soon();
+        return;
+      }
+    }
     changed = false;
     const start = performance.now();
-    let next: Picture | null = null;
+    let synced = false;
     try {
-      next = pictureOf(frame, bandOf(frame.contentWindow?.innerWidth ?? 0), again);
+      synced = syncMirror(frame, node, mirrorState);
     } catch {
-      next = null;
-    }
-    const fresh = new Image();
-    let drawn = false;
-    /** What shows over the pictures on the new cover, drawn once. */
-    let lifted: HTMLCanvasElement | null = null;
-    if (next) {
-      fresh.src = next.src;
-      drawn = await fresh.decode().then(
-        () => true,
-        () => false,
-      );
-      const above = next.overlay?.above;
-      if (drawn && next.overlay && above) {
-        const over = new Image();
-        over.src = above.src;
-        const decoded = await over.decode().then(
-          () => true,
-          () => false,
-        );
-        lifted = decoded ? raiseOf(next.overlay, over) : null;
-        if (lifted) drawAbove(next.overlay, lifted);
-      }
+      synced = false;
     }
     cost = performance.now() - start;
     last = performance.now();
-    performance.measure("devknobs underbar picture", { start, duration: cost });
-    painting = false;
-    if (!next || !drawn) {
-      if (next?.overlay) next.overlay.canvas.width = 0;
-      spend(lifted);
-      return;
-    }
-    fresh.alt = "";
-    if (image) image.replaceWith(fresh);
-    else band.append(fresh);
-    image = fresh;
-    picture = next;
-    dropCover();
-    cover = next.overlay?.canvas ?? null;
-    if (cover) band.append(cover);
-    // Kept only while a video on the cover plays and has it drawn back over each frame.
-    if (next.overlay?.live.length) raised = lifted;
-    else spend(lifted);
-    if (next.overlay) follow(next.overlay);
+    if (!synced) return;
     taken = key;
-    fit();
-    // The page may have changed while it was pictured.
-    if (changed) soon();
+    syncScroll();
   };
 
-  /** Picture the page again once enough time has gone by since the last. */
   function soon() {
     if (waiting || band.hidden) return;
-    const wait = Math.max(0, last + Math.max(GAP, cost * SHARE) - performance.now());
-    waiting = window.setTimeout(() => void paint(), wait);
-  }
-
-  /** The picture at the band's width, from the document's. */
-  function fit() {
-    if (!image || !picture) return;
-    image.style.width = `${wide}px`;
-    image.style.height = `${(picture.height * wide) / picture.width}px`;
-    if (cover && picture.overlay) {
-      const { span } = picture.overlay;
-      cover.style.width = `${wide}px`;
-      cover.style.height = `${((span.bottom - span.top) * wide) / picture.width}px`;
+    const now = performance.now();
+    let wait = Math.max(0, last + Math.max(GAP, cost * SHARE) - now);
+    if (lastScroll > 0 && now - lastScroll < SCROLL_SETTLE) {
+      const cap = Math.max(0, Math.max(last, scrollStart) + SCROLL_MAX_WAIT - now);
+      wait = Math.min(cap, Math.max(wait, SCROLL_SETTLE - (now - lastScroll)));
     }
-    move();
+    waiting = window.setTimeout(paint, wait);
   }
 
   return {
@@ -623,37 +810,58 @@ export function createUnderbar(glass: HTMLElement, frame: HTMLIFrameElement): Un
       const on = rect !== null && look !== null;
       band.hidden = !on;
       if (!rect || !look) {
-        clearTimeout(waiting);
-        waiting = 0;
+        bindWheel(false);
+        stopObserver();
+        cancelWait();
+        changed = true;
+        placedKey = "";
         return;
       }
-      // Drawn at the frame's zoom, from where it sits at that zoom, as the frame is.
-      place(band, rect.x * zoom, rect.y * zoom, rect.width, rect.height);
-      wide = rect.width;
-      high = rect.height;
-      band.style.transform = zoom === 1 ? "" : `scale(${zoom})`;
-      // As a picture, not a color: Chrome smooths a color's top edge into the frame's last row of px where the band starts part way down one, and lines a picture up with the px.
-      band.style.background = `linear-gradient(${look.background}, ${look.background})`;
+      bindWheel(true);
+      overlap = rect.y >= OVERLAP ? OVERLAP : 0;
+      const live = frameContent();
+      const scrollable =
+        !!live &&
+        (live.doc.documentElement.scrollHeight > live.view.innerHeight + 1 ||
+          (!!live.doc.body && live.doc.body.scrollHeight > live.view.innerHeight + 1));
+      const bg = scrollable ? look.background : "";
+      const nextPlace = `${rect.x}|${rect.y}|${rect.width}|${rect.height}|${zoom}|${overlap}|${bg}`;
+      if (nextPlace !== placedKey) {
+        place(band, rect.x * zoom, (rect.y - overlap) * zoom, rect.width * zoom, (rect.height + overlap) * zoom);
+        band.style.background = bg;
+        placedKey = nextPlace;
+      }
       const key = keyOf();
-      if (key !== taken || changed) soon();
-      fit();
+      if (key === null) {
+        clearMirror();
+        return;
+      }
+      if (key !== taken) {
+        cancelWait();
+        paint(true, key);
+      } else {
+        if (mirror && live) syncFrameStyle(mirror, live.view);
+        syncScroll();
+        if (changed) soon();
+      }
     },
-    move,
+    move() {
+      recordScroll();
+      syncScroll();
+    },
     refresh() {
       changed = true;
-      soon();
+      if (band.hidden) return;
+      cancelWait();
+      paint(true);
     },
     remove() {
-      clearTimeout(waiting);
-      stopFonts();
-      observer?.disconnect();
-      observer = null;
-      for (const type of LOADS) watched?.removeEventListener(type, onLoad, true);
-      watched?.removeEventListener("scroll", onScroll, true);
-      watched = null;
-      dropCover();
-      forgetPixels();
-      forgetUnits();
+      bindWheel(false);
+      cancelWait();
+      clearMirror();
+      lastScroll = 0;
+      scrollStart = 0;
+      placedKey = "";
       band.remove();
     },
   };

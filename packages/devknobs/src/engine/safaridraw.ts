@@ -760,7 +760,7 @@ function over(top: Color, under: Color, alpha: number): Color {
  */
 export function scrimOver(node: HTMLElement, mini: Bars, look: Look): Color | null {
   const { scrim, status } = mini;
-  const held = look.top !== look.background;
+  const held = look.header || look.top !== look.background;
   node.dataset.on = String(scrim !== null && !held);
   if (!scrim || held) return null;
   const page = parseColor(look.background) ?? WHITE;

@@ -54,10 +54,16 @@ await build({
 // the bundle carries one raw in a regex. Its escape means the same there and in a string.
 // A local build's panel footer names it as chrome://extensions does.
 const content = join(dist, 'content.js');
-let code = (await readFile(content, 'utf8')).replaceAll(
-  /[\uFDD0-\uFDEF\uFFFE\uFFFF]/g,
-  (char) => `\\u${char.charCodeAt(0).toString(16)}`,
-);
+let code = (await readFile(content, 'utf8'))
+  .replaceAll(/[\uFDD0-\uFDEF\uFFFE\uFFFF]/g, (char) => `\\u${char.charCodeAt(0).toString(16)}`)
+  // Bun 1.4+ emits a multi-argument IIFE chunk-base helper pointing at `import.meta.url` even with no dynamic chunks;
+  // it runs before the bridge hands `devknobsExtensionBase` to the page world and throws `Invalid URL`.
+  .replaceAll(/__chunks\(globalThis\.devknobsExtensionBase,[^;\n]*\);/g, '');
+if (code.includes('__chunks(globalThis.devknobsExtensionBase')) {
+  throw new Error(
+    'Unexpected __chunks(globalThis.devknobsExtensionBase, ...) left in dist/content.js',
+  );
+}
 if (label) {
   code = code.replace(/(?<![\w$])VERSION = "[^"]+"/, `VERSION = ${JSON.stringify(label)}`);
 }

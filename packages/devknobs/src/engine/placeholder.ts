@@ -194,7 +194,8 @@ export interface Kept {
 export function keepDrawing({ letterbox, zoom, key, css, look }: Kept): void {
   const copy = letterbox.cloneNode(true);
   if (!(copy instanceof HTMLElement)) return;
-  copy.querySelector("iframe")?.remove();
+  for (const frameNode of Array.from(copy.querySelectorAll("iframe"))) frameNode.remove();
+  copy.querySelector(".underbar")?.remove();
   // The touch cursor is the live frame's, and the stand-in keeps the mouse's.
   copy.querySelector(".touchdot")?.remove();
   copy.querySelector(".glass")?.removeAttribute("data-touch");

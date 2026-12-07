@@ -123,10 +123,13 @@ export interface Painted {
  * 0.72, 0, 1) too, cover three quarters of the way in the first quarter of
  * the time, which reads as a snap, and a standard ease in out lags.
  */
+const MORPH_CURVE = [0.25, 0.1, 0.25, 1] as const;
+
 export const MORPH = {
   minimize: 500,
   expand: 400,
-  ease: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+  curve: MORPH_CURVE,
+  ease: `cubic-bezier(${MORPH_CURVE.join(", ")})`,
 } as const;
 
 let measure: CanvasRenderingContext2D | null = null;
