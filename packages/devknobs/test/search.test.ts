@@ -73,6 +73,9 @@ describe("search", () => {
     expect(top("pixel")).toEqual(["device pixel-10"]);
     expect(top("pixel 9 pro xl")).toEqual(["device pixel-9-pro-xl"]);
     expect(top("pixel 10a")).toEqual(["device pixel-10a"]);
+    expect(top("galaxy")).toEqual(["device galaxy-z-fold-8"]);
+    expect(top("samsung")).toEqual(["device galaxy-z-fold-8"]);
+    expect(top("z flip")).toEqual(["device galaxy-z-flip-8"]);
     expect(top("ipad")).toEqual(["device ipad-mini"]);
     expect(top("macbook")).toEqual(["device macbook-air-13"]);
     expect(top("phone")).toEqual(["device iphone-18-pro"]);
@@ -90,11 +93,15 @@ describe("search", () => {
 
   test("a foldable folded open or shut, by its posture or what folding it is called", () => {
     expect(top("unfold")).toEqual(["device iphone-duo:open"]);
-    expect(top("fold")).toEqual(["device iphone-duo:closed"]);
+    expect(top("fold")).toEqual(["device galaxy-z-fold-8"]);
+    expect(top("shut")).toEqual(["device iphone-duo:closed"]);
     expect(top("open")).toEqual(["device iphone-duo:open"]);
     expect(top("closed")).toEqual(["device iphone-duo:closed"]);
     expect(top("duo open")).toEqual(["device iphone-duo:open"]);
     expect(top("duo closed")).toEqual(["device iphone-duo:closed"]);
+    expect(top("z fold 8 open")).toEqual(["device galaxy-z-fold-8:open"]);
+    expect(top("z fold 7 open")).toEqual(["device galaxy-z-fold-7:open"]);
+    expect(top("z flip open")).toEqual(["device galaxy-z-flip-8:open"]);
     const unfold = search("unfold", KNOBS)[0];
     expect(unfold && resultText(unfold)).toEqual({ knob: "device", value: "iPhone Duo open" });
   });

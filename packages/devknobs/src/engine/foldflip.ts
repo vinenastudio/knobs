@@ -1,4 +1,4 @@
-import { formOf } from "./devices";
+import { deviceOf, formOf } from "./devices";
 import type { Point } from "./fold";
 import type { Face, Picture } from "./foldpage";
 import type { Mock, Radius, Rect } from "./mock";
@@ -59,16 +59,26 @@ export function flipMock(mock: Mock): Mock {
   return { ...flipped, image: clockwise ? { ...image, turn: mock.height } : { ...image, turn: mock.width, clockwise: true } };
 }
 
-/** Is the shape `device|orientation|posture` a foldable's cover held across, its top to the right? */
+/** Is the shape `device|orientation|posture` a book foldable's cover held across, its top to the right? */
 function coverAcross(shape: string): boolean {
   const [device = "", held, posture] = shape.split("|");
-  return held === "landscape" && posture === "closed" && formOf(device, "closed")?.clockwise === true;
+  return (
+    held === "landscape" &&
+    posture === "closed" &&
+    deviceOf(device)?.hinge !== "horizontal" &&
+    formOf(device, "closed")?.clockwise === true
+  );
 }
 
 /** Is the shape such a foldable open and held upright? */
 export function openUpright(shape: string): boolean {
   const [device = "", held, posture] = shape.split("|");
-  return held === "portrait" && posture === "open" && formOf(device, "closed")?.clockwise === true;
+  return (
+    held === "portrait" &&
+    posture === "open" &&
+    deviceOf(device)?.hinge !== "horizontal" &&
+    formOf(device, "closed")?.clockwise === true
+  );
 }
 
 /**

@@ -12,33 +12,36 @@ platform (`iphone`, `pixel`, `ipad`, `macbook`, `phone`, `tablet`,
 `android`). `landscape` turns the frame, and a size typed out such as
 `390x844` sets a custom one. the presets are also `PRESETS.device`.
 
-| device            | css px                    | dpr   | touch |
-| ----------------- | ------------------------- | ----- | ----- |
-| iPhone 18 Pro     | 402 × 874                 | 3     | yes   |
-| iPhone 18 Pro Max | 440 × 956                 | 3     | yes   |
-| iPhone Duo        | 466 × 678, open 951 × 669 | 3     | yes   |
-| iPhone Air        | 420 × 912                 | 3     | yes   |
-| iPhone 17         | 402 × 874                 | 3     | yes   |
-| iPhone 17 Pro     | 402 × 874                 | 3     | yes   |
-| iPhone 17 Pro Max | 440 × 956                 | 3     | yes   |
-| iPhone 16         | 393 × 852                 | 3     | yes   |
-| iPhone 16 Plus    | 430 × 932                 | 3     | yes   |
-| iPhone 16 Pro     | 402 × 874                 | 3     | yes   |
-| iPhone 16 Pro Max | 440 × 956                 | 3     | yes   |
-| iPhone SE         | 375 × 667                 | 2     | yes   |
-| Pixel 10          | 412 × 924                 | 2.625 | yes   |
-| Pixel 10 Pro      | 427 × 952                 | 3     | yes   |
-| Pixel 10 Pro XL   | 448 × 998                 | 3     | yes   |
-| Pixel 10a         | 412 × 924                 | 2.625 | yes   |
-| Pixel 9           | 412 × 924                 | 2.625 | yes   |
-| Pixel 9 Pro       | 427 × 952                 | 3     | yes   |
-| Pixel 9 Pro XL    | 448 × 998                 | 3     | yes   |
-| iPad mini         | 744 × 1133                | 2     | yes   |
-| iPad Air 11       | 820 × 1180                | 2     | yes   |
-| iPad Pro 13       | 1032 × 1376               | 2     | yes   |
-| MacBook Air 13    | 1470 × 956                | 2     | no    |
-| laptop            | 1366 × 768                | 1     | no    |
-| desktop           | 1920 × 1080               | 1     | no    |
+| device            | css px                    | dpr          | touch |
+| ----------------- | ------------------------- | ------------ | ----- |
+| iPhone 18 Pro     | 402 × 874                 | 3            | yes   |
+| iPhone 18 Pro Max | 440 × 956                 | 3            | yes   |
+| iPhone Duo        | 466 × 678, open 951 × 669 | 3            | yes   |
+| iPhone Air        | 420 × 912                 | 3            | yes   |
+| iPhone 17         | 402 × 874                 | 3            | yes   |
+| iPhone 17 Pro     | 402 × 874                 | 3            | yes   |
+| iPhone 17 Pro Max | 440 × 956                 | 3            | yes   |
+| iPhone 16         | 393 × 852                 | 3            | yes   |
+| iPhone 16 Plus    | 430 × 932                 | 3            | yes   |
+| iPhone 16 Pro     | 402 × 874                 | 3            | yes   |
+| iPhone 16 Pro Max | 440 × 956                 | 3            | yes   |
+| iPhone SE         | 375 × 667                 | 2            | yes   |
+| Pixel 10          | 412 × 924                 | 2.625        | yes   |
+| Pixel 10 Pro      | 427 × 952                 | 3            | yes   |
+| Pixel 10 Pro XL   | 448 × 998                 | 3            | yes   |
+| Pixel 10a         | 412 × 924                 | 2.625        | yes   |
+| Pixel 9           | 412 × 924                 | 2.625        | yes   |
+| Pixel 9 Pro       | 427 × 952                 | 3            | yes   |
+| Pixel 9 Pro XL    | 448 × 998                 | 3            | yes   |
+| Galaxy Z Fold 8   | 476 × 752, open 980 × 740 | 2.625 / 2.5  | yes   |
+| Galaxy Z Fold 7   | 412 × 960, open 875 × 971 | 2.625 / 2.25 | yes   |
+| Galaxy Z Flip 8   | 422 × 466, open 412 × 960 | 2.25 / 2.625 | yes   |
+| iPad mini         | 744 × 1133                | 2            | yes   |
+| iPad Air 11       | 820 × 1180                | 2            | yes   |
+| iPad Pro 13       | 1032 × 1376               | 2            | yes   |
+| MacBook Air 13    | 1470 × 956                | 2            | no    |
+| laptop            | 1366 × 768                | 1            | no    |
+| desktop           | 1920 × 1080               | 1            | no    |
 
 each size is the whole screen in css px, the device held its usual way:
 phones and tablets upright, laptops and desktops across. a phone shows its

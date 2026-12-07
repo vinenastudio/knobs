@@ -185,6 +185,18 @@ describe("viewportOf", () => {
     expect(tops).toEqual([69, 69, 70, 68]);
   });
 
+  test("gives Galaxy Z Fold and Z Flip Chrome's viewport on both cover and inner screens", () => {
+    expect(size(device("galaxy-z-fold-8-closed"), "top", false)).toBe("476x619");
+    expect(size(device("galaxy-z-fold-8-open"), "top", false, "landscape")).toBe("980x660");
+    expect(size(device("galaxy-z-fold-7-closed"), "top", false)).toBe("412x828");
+    expect(size(device("galaxy-z-fold-7-closed"), "top", true)).toBe("412x908");
+    expect(size(device("galaxy-z-fold-7-open"), "top", false)).toBe("875x838");
+    expect(size(device("galaxy-z-fold-7-open"), "top", true)).toBe("875x918");
+    expect(size(device("galaxy-z-fold-7-open"), "top", false, "landscape")).toBe("971x795");
+    expect(size(device("galaxy-z-flip-8-closed"), "top", false)).toBe("422x349");
+    expect(size(device("galaxy-z-flip-8-open"), "top", false)).toBe("412x828");
+  });
+
   test("puts Chrome's toolbar over the page at the top, and under it at the bottom", () => {
     const pixel = device("pixel-9");
     expect(viewportOf(pixel, "portrait", "top", false).y).toBe(66 + 56);

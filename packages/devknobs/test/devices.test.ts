@@ -54,7 +54,7 @@ describe("DEVICES", () => {
     expect(DEVICES.slice(0, iphones.length)).toEqual(iphones);
   });
 
-  test("lists the Pixels newest first, each at its own size and ratio", () => {
+  test("lists the Android phones newest first, each at its own size and ratio", () => {
     const android = DEVICES.filter((device) => device.ua === "android-chrome");
     expect(android.map(({ id, width, height, dpr }) => `${id} ${width}x${height}@${dpr}`)).toEqual([
       "pixel-10 412x924@2.625",
@@ -64,10 +64,13 @@ describe("DEVICES", () => {
       "pixel-9 412x924@2.625",
       "pixel-9-pro 427x952@3",
       "pixel-9-pro-xl 448x998@3",
+      "galaxy-z-fold-8 476x752@2.625",
+      "galaxy-z-fold-7 412x960@2.625",
+      "galaxy-z-flip-8 422x466@2.25",
     ]);
   });
 
-  test("gives each Pixel the size of its panel at its ratio, rounded up", () => {
+  test("gives each Android phone the size of its panel at its ratio, rounded up", () => {
     const panels: [string, number, number][] = [
       ["pixel-10", 1080, 2424],
       ["pixel-10-pro", 1280, 2856],
@@ -76,10 +79,16 @@ describe("DEVICES", () => {
       ["pixel-9", 1080, 2424],
       ["pixel-9-pro", 1280, 2856],
       ["pixel-9-pro-xl", 1344, 2992],
+      ["galaxy-z-fold-8-closed", 1248, 1972],
+      ["galaxy-z-fold-8-open", 1848, 2448],
+      ["galaxy-z-fold-7-closed", 1080, 2520],
+      ["galaxy-z-fold-7-open", 1968, 2184],
+      ["galaxy-z-flip-8-closed", 948, 1048],
+      ["galaxy-z-flip-8-open", 1080, 2520],
     ];
     for (const [id, across, down] of panels) {
-      const device = deviceOf(id);
-      if (!device) throw new Error(`no device ${id}`);
+      const device = screenOf(id);
+      if (!device) throw new Error(`no screen ${id}`);
       expect(device.width).toBe(Math.ceil(across / device.dpr - 1e-9));
       expect(device.height).toBe(Math.ceil(down / device.dpr - 1e-9));
     }
@@ -256,6 +265,73 @@ describe("a device", () => {
     // A dpr and a browser of the user's own stay as they were.
     const own = merge(shut, { dpr: 2, ua: { preset: "android-chrome" } });
     expect(merge(own, { posture: "open" })).toMatchObject({ dpr: 2, ua: { preset: "android-chrome" } });
+  });
+
+  test("folds the Galaxy Z Fold 8 open across and Galaxy Z Flip 8 upright along its horizontal hinge", () => {
+    const fold8Shut = state({ device: "galaxy-z-fold-8" });
+    expect(fold8Shut).toMatchObject({ width: 476, height: 752, orientation: "portrait", dpr: 2.625 });
+    const fold8Open = merge(fold8Shut, { posture: "open" });
+    expect(fold8Open).toMatchObject({ width: 980, height: 740, orientation: "landscape", dpr: 2.5 });
+    expect(merge(fold8Open, { posture: "closed" })).toMatchObject({
+      width: 476,
+      height: 752,
+      orientation: "portrait",
+      dpr: 2.625,
+    });
+
+    const flip8Shut = state({ device: "galaxy-z-flip-8" });
+    expect(flip8Shut).toMatchObject({ width: 422, height: 466, orientation: "portrait", dpr: 2.25 });
+    const flip8Open = merge(flip8Shut, { posture: "open" });
+    expect(flip8Open).toMatchObject({ width: 412, height: 960, orientation: "portrait", dpr: 2.625 });
+    expect(merge(flip8Open, { posture: "closed" })).toMatchObject({
+      width: 422,
+      height: 466,
+      orientation: "portrait",
+      dpr: 2.25,
+    });
+  });
+
+  test("folds the Galaxy Z Fold 7 open and shut while keeping its orientation and updating dpr", () => {
+    const shut = state({ device: "galaxy-z-fold-7" });
+    expect(shut).toMatchObject({
+      device: "galaxy-z-fold-7",
+      posture: "closed",
+      width: 412,
+      height: 960,
+      orientation: "portrait",
+      dpr: 2.625,
+      ua: { preset: "android-chrome" },
+    });
+    const open = merge(shut, { posture: "open" });
+    expect(open).toMatchObject({
+      device: "galaxy-z-fold-7",
+      posture: "open",
+      width: 875,
+      height: 971,
+      orientation: "portrait",
+      dpr: 2.25,
+      ua: { preset: "android-chrome" },
+    });
+    expect(merge(open, { posture: "closed" })).toMatchObject({
+      device: "galaxy-z-fold-7",
+      posture: "closed",
+      width: 412,
+      height: 960,
+      orientation: "portrait",
+      dpr: 2.625,
+    });
+    // Held across, unfolding keeps it across too.
+    const across = merge(shut, { orientation: "landscape" });
+    expect(across).toMatchObject({ width: 960, height: 412, orientation: "landscape" });
+    expect(merge(across, { posture: "open" })).toMatchObject({
+      width: 971,
+      height: 875,
+      orientation: "landscape",
+      dpr: 2.25,
+    });
+    // A custom dpr stays across folds.
+    const ownDpr = merge(shut, { dpr: 2 });
+    expect(merge(ownDpr, { posture: "open" })).toMatchObject({ dpr: 2 });
   });
 
   test("turns the iPhone Duo in either posture, which stays", () => {

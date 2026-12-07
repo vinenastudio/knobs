@@ -68,7 +68,7 @@ export const DEVICE: Knob = {
     ...DEVICES.map((device) => ({
       value: device.id,
       label: device.label,
-      aliases: [device.kind, ...device.ua.split("-")],
+      aliases: [device.kind, ...device.ua.split("-"), ...(device.aliases ?? [])],
       group: device.kind,
     })),
   ],

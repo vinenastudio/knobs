@@ -3,7 +3,7 @@ title: devices
 meta_title: Device presets in knobs: iPhone, Pixel, iPad and laptop
 description: iPhone, Pixel, iPad and laptop presets for knobs, drawn with each maker's own bezel and the phone's browser around your page, in portrait or landscape.
 order: 4
-updated: 2026-10-25
+updated: 2026-12-07
 ---
 
 ## pick a device
@@ -13,6 +13,7 @@ presets come in six families:
 
 - iPhone, such as iPhone 18 Pro (402 × 874) and iPhone SE (375 × 667)
 - Pixel, such as Pixel 10 (412 × 924)
+- Galaxy Z Fold 8 (476 × 752, open 980 × 740), Galaxy Z Fold 7, and Galaxy Z Flip 8 (422 × 466, open 412 × 960)
 - iPad, such as iPad mini (744 × 1133)
 - MacBook Air 13 (1470 × 956)
 - laptop (1366 × 768) and desktop (1920 × 1080)

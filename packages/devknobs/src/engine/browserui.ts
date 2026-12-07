@@ -168,6 +168,15 @@ const CHROME: Record<string, ChromeSpec> = {
   "pixel-9": { top: 66, tall: 923 },
   "pixel-9-pro": { top: 68 },
   "pixel-9-pro-xl": { top: 66, tall: 997 },
+  // Galaxy Z Fold 8: 1972 px at 2.625 is 751.2 css px; 2448 px at 2.5 is 979.2 css px.
+  "galaxy-z-fold-8-closed": { top: 52, tall: 751 },
+  "galaxy-z-fold-8-open": { top: 52, tall: 979 },
+  // Galaxy Z Fold 7: 2520 px at 2.625 is 960 exact; 2184 px at 2.25 is 970.7 css px.
+  "galaxy-z-fold-7-closed": { top: 52 },
+  "galaxy-z-fold-7-open": { top: 52, tall: 970 },
+  // Galaxy Z Flip 8: 1048 px at 2.25 is 465.8 css px; 2520 px at 2.625 is 960 exact.
+  "galaxy-z-flip-8-closed": { top: 36, tall: 465 },
+  "galaxy-z-flip-8-open": { top: 52 },
 };
 
 /** Safari's bars, measured from the bottom of the screen or the top inset. */

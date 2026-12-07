@@ -26,10 +26,14 @@ export interface DevicePreset {
   usual?: OrientationValue;
   /** Turned to be held across, its top goes to the right, where most go to the left. */
   clockwise?: boolean;
+  /** Extra words search matches this device by, beside its label, kind and ua. */
+  aliases?: readonly string[];
+  /** Hinge direction when folded upright: vertical (book, default) or horizontal (clamshell). */
+  hinge?: "vertical" | "horizontal";
   /**
    * A device that folds: the screen it shows in each posture, which takes the
    * place of the fields above where it has its own. Held upright folded, its
-   * hinge is on its left, so the screen it opens to is held the other way.
+   * hinge is on its left (or bottom for a horizontal clamshell hinge).
    */
   postures?: Readonly<Record<PostureValue, DeviceForm>>;
 }
@@ -267,6 +271,72 @@ export const DEVICES: readonly DevicePreset[] = [
     kind: "phone",
   },
   {
+    id: "galaxy-z-fold-8",
+    label: "Galaxy Z Fold 8",
+    width: 476,
+    height: 752,
+    dpr: 2.625,
+    ua: "android-chrome",
+    touch: true,
+    kind: "phone",
+    aliases: ["samsung"],
+    postures: {
+      closed: { id: "galaxy-z-fold-8-closed", label: "Galaxy Z Fold 8 (closed)" },
+      open: {
+        id: "galaxy-z-fold-8-open",
+        label: "Galaxy Z Fold 8 (open)",
+        width: 740,
+        height: 980,
+        dpr: 2.5,
+        usual: "landscape",
+        clockwise: true,
+      },
+    },
+  },
+  {
+    id: "galaxy-z-fold-7",
+    label: "Galaxy Z Fold 7",
+    width: 412,
+    height: 960,
+    dpr: 2.625,
+    ua: "android-chrome",
+    touch: true,
+    kind: "phone",
+    aliases: ["samsung"],
+    postures: {
+      closed: { id: "galaxy-z-fold-7-closed", label: "Galaxy Z Fold 7 (closed)" },
+      open: {
+        id: "galaxy-z-fold-7-open",
+        label: "Galaxy Z Fold 7 (open)",
+        width: 875,
+        height: 971,
+        dpr: 2.25,
+      },
+    },
+  },
+  {
+    id: "galaxy-z-flip-8",
+    label: "Galaxy Z Flip 8",
+    width: 422,
+    height: 466,
+    dpr: 2.25,
+    ua: "android-chrome",
+    touch: true,
+    kind: "phone",
+    aliases: ["samsung"],
+    hinge: "horizontal",
+    postures: {
+      closed: { id: "galaxy-z-flip-8-closed", label: "Galaxy Z Flip 8 (closed)", clockwise: true },
+      open: {
+        id: "galaxy-z-flip-8-open",
+        label: "Galaxy Z Flip 8 (open)",
+        width: 412,
+        height: 960,
+        dpr: 2.625,
+      },
+    },
+  },
+  {
     id: "ipad-mini",
     label: "iPad mini",
     width: 744,
@@ -390,6 +460,15 @@ function usualOf(device: DevicePreset): OrientationValue {
   return device.usual ?? (device.width > device.height ? "landscape" : "portrait");
 }
 
+/** The orientation a foldable lands in when folded from `from` to `to`. */
+export function foldOrientation(
+  from: DevicePreset,
+  to: DevicePreset,
+  orientation: OrientationValue,
+): OrientationValue {
+  return usualOf(from) !== usualOf(to) ? flip(orientation) : orientation;
+}
+
 /** A size held one way: landscape puts the long side across, portrait up. */
 export function turn(
   size: { width: number; height: number },
@@ -429,7 +508,7 @@ function fold(state: KnobsState, patch: KnobsStatePatch): KnobsStatePatch | null
   const from = formOf(state.device, state.posture);
   const to = formOf(state.device, posture);
   if (!from || !to || !deviceOf(state.device)?.postures) return null;
-  const orientation = patch.orientation ?? flip(state.orientation);
+  const orientation = patch.orientation ?? foldOrientation(from, to, state.orientation);
   const dpr = state.dpr === from.dpr ? to.dpr : state.dpr;
   const next = { ...turn(to, orientation), dpr, ...patch, orientation };
   return state.ua.preset === from.ua ? withUa(next, to.ua) : next;

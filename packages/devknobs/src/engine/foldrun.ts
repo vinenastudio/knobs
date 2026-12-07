@@ -1,6 +1,6 @@
 import type { PostureValue } from "../types";
 import { bezelUrl, decodeFoldShots, endFoldShots, type FoldPictures, foldShots, foldShotsDue } from "./bezels";
-import { formOf } from "./devices";
+import { deviceOf, formOf } from "./devices";
 import {
   type FoldFrame,
   foldFrame,
@@ -859,10 +859,15 @@ export function foldDevice(
   scene.glass.append(scene.cover);
   const color = scene.background();
   const opening = value.posture === "open";
-  const across = (opening ? value : from).orientation === "landscape";
+  const horizontal = deviceOf(from.device)?.hinge === "horizontal";
+  const closedPortrait = (opening ? from : value).orientation === "portrait";
+  const across = horizontal ? !closedPortrait : closedPortrait;
   // The cover held across turned clockwise, the other way from the frames: laid out turned over.
   const { letterbox } = scene;
-  const flip = !across && formOf(from.device, "closed")?.clockwise === true ? { width: letterbox.clientWidth, height: letterbox.clientHeight } : null;
+  const flip =
+    !across && !horizontal && formOf(from.device, "closed")?.clockwise === true
+      ? { width: letterbox.clientWidth, height: letterbox.clientHeight }
+      : null;
   const turn = (face: Face) => (flip ? flipFace(face, flip) : face);
   const now = turn(sideOf(scene, from, scene.screenRect()));
   const next = turn(sideOf(scene, value, to));

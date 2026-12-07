@@ -1,7 +1,7 @@
 import type { KnobsState, OrientationValue } from "../types";
 import { hush } from "../requests/quiet";
 import { BEZEL_URLS, DUO_FOLD } from "./bezelurls";
-import { deviceOf, formId, screenOf, turn } from "./devices";
+import { deviceOf, foldOrientation, formId, formOf, screenOf, turn } from "./devices";
 import { type FoldShots, openOf, shotAt, shotsWindow, towardFrom } from "./fold";
 import {
   islandOf,
@@ -688,12 +688,17 @@ function loadOther(knobs: BodyKnobs): void {
     releaseFoldShots();
     return;
   }
-  loadFoldShots();
   const shown = bezelMock(formId(knobs.device, knobs.posture), knobs.orientation)?.image;
-  if (shown?.file.startsWith("iphone-duo-") && bezelUrl(shown.file)) restFoldShots(openOf(knobs.posture));
-  else releaseFoldShots();
-  const other = formId(knobs.device, knobs.posture === "open" ? "closed" : "open");
-  const image = bezelMock(other, knobs.orientation === "portrait" ? "landscape" : "portrait")?.image;
+  if (shown?.file.startsWith("iphone-duo-") && bezelUrl(shown.file)) {
+    loadFoldShots();
+    restFoldShots(openOf(knobs.posture));
+  } else {
+    releaseFoldShots();
+  }
+  const from = formOf(knobs.device, knobs.posture);
+  const to = formOf(knobs.device, knobs.posture === "open" ? "closed" : "open");
+  if (!from || !to) return;
+  const image = bezelMock(to.id, foldOrientation(from, to, knobs.orientation))?.image;
   if (image) loadBezel(image.file, () => {});
 }
 

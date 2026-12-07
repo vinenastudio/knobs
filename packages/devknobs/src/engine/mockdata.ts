@@ -259,6 +259,59 @@ export const BODIES: Record<string, Body> = {
     front: [dot("sensor", 224, 32.8, 30.8)],
     buttons: [right(274.1, 75.7), right(393.8, 139.4)],
   },
+  // Samsung Galaxy Z Fold 8: 10:16 cover with the hinge on the left, opening to a 4:3 inner screen.
+  "galaxy-z-fold-8-closed": {
+    bezel: sides(14, 14, 14, 24),
+    screenRadius: [6, 30, 30, 6],
+    bodyRadius: [8, 44, 44, 8],
+    out: 2.5,
+    front: [dot("sensor", 238, 26, 22)],
+    buttons: [right(200, 112), right(344, 68, 1.4)],
+  },
+  "galaxy-z-fold-8-open": {
+    bezel: sides(18, 18, 18, 18),
+    screenRadius: 28,
+    bodyRadius: 44,
+    out: 2.5,
+    front: [],
+    buttons: [top(200, 112), top(344, 68, 1.4)],
+  },
+  // Samsung Galaxy Z Fold 7: slim 21:9 cover with the hinge on the left, and
+  // near-square 8.0" inner display with a punch-hole camera in its right half.
+  "galaxy-z-fold-7-closed": {
+    bezel: sides(14, 14, 14, 26),
+    screenRadius: [6, 30, 30, 6],
+    bodyRadius: [8, 44, 44, 8],
+    out: 2.5,
+    front: [dot("sensor", 206, 26, 22)],
+    buttons: [right(240, 128), right(405, 76, 1.4)],
+  },
+  "galaxy-z-fold-7-open": {
+    bezel: sides(16, 16, 16, 16),
+    screenRadius: 28,
+    bodyRadius: 44,
+    out: 2.5,
+    front: [dot("sensor", 656, 26, 20)],
+    buttons: [right(244, 130), right(412, 77, 1.4)],
+  },
+  // Samsung Galaxy Z Flip 8: 4.1" clamshell FlexWindow with horizontal hinge at
+  // the bottom and dual rear lenses, opening to a tall 6.9" 21:9 inner display.
+  "galaxy-z-flip-8-closed": {
+    bezel: sides(14, 14, 24, 14),
+    screenRadius: [30, 30, 10, 10],
+    bodyRadius: [42, 42, 14, 14],
+    out: 2.5,
+    front: [dot("lens", 46, 424, 44), dot("lens", 104, 424, 44)],
+    buttons: [right(140, 112), right(282, 68, 1.4)],
+  },
+  "galaxy-z-flip-8-open": {
+    bezel: sides(16, 16, 16, 16),
+    screenRadius: 34,
+    bodyRadius: 48,
+    out: 2.5,
+    front: [dot("sensor", 206, 26, 22)],
+    buttons: [right(228, 118), right(384, 72, 1.4)],
+  },
   "ipad-mini": {
     bezel: sides(60.6, 60.4, 60.6, 60.4),
     // Estimates: both radii, the camera's distance from the edge and its lens size.
