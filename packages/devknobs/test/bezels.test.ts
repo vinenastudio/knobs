@@ -197,6 +197,21 @@ describe("bezelMock", () => {
     expect(bezelMock("pixel-10", "portrait")?.parts).toEqual([]);
   });
 
+  test("has the body itself, its buttons left out, where the drawn mock has it around the screen, either way up", () => {
+    for (const [id] of Object.entries(BEZELS)) {
+      for (const way of ["portrait", "landscape"] as const) {
+        const mock = bezelMock(id, way);
+        const drawn = mockOf(id, way);
+        if (!mock || !drawn) throw new Error(`no mock ${id}`);
+        expect(mock.bodyRadius).toEqual(drawn.bodyRadius);
+        expect(mock.body.x - mock.inset.left).toBeCloseTo(drawn.body.x - drawn.inset.left, 9);
+        expect(mock.body.y - mock.inset.top).toBeCloseTo(drawn.body.y - drawn.inset.top, 9);
+        expect(mock.body.width).toBeCloseTo(drawn.body.width, 9);
+        expect(mock.body.height).toBeCloseTo(drawn.body.height, 9);
+      }
+    }
+  });
+
   test("is the screen and the room around it, either way up", () => {
     for (const [id] of Object.entries(BEZELS)) {
       const device = screenOf(id);

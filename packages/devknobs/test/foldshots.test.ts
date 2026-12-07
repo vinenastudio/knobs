@@ -503,7 +503,7 @@ describe("a Duo folding in its frames", () => {
     await Bun.sleep(0);
     expect(foldShots()).toBeNull();
     fold(SHUT, OPEN, sceneOf());
-    // The copies: each side's body, window and shade, plus the 3D metallic outer edge rail, and nothing down the hinge.
+    // The copies: each side's body, window and shade, then the side wall between the two, and nothing down the hinge.
     expect(placed()).toHaveLength(7);
     // The inside's body goes a px past the hinge, and its screen's dark stops a px short of it: none of it shows past the window.
     const [body] = placed();

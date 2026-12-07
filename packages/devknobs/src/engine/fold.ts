@@ -200,14 +200,22 @@ export interface FoldLayout {
   unfolded: Place;
   /** The perspective, in px. */
   depth: number;
+  /** How thick the half that turns is, in px: its open face and its folded one this far apart. */
+  thickness: number;
 }
+
+/**
+ * How thick a foldable's half is open, as a share of the open body's length
+ * along the hinge, where the device does not say.
+ */
+export const THICKNESS = 0.03;
 
 function num(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
 /** A share of light or blur, to a thousandth. */
-function fine(value: number): number {
+export function fine(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
@@ -232,9 +240,10 @@ function placeOf(side: FoldSide): Place {
  * through the middle of the open screen. Folded upright, the hinge is on the
  * body's left, so held across open, the folded body lies right of it, and
  * held upright open, as it is turned a quarter anticlockwise, above it. The
- * screens' middles line up along the hinge.
+ * screens' middles line up along the hinge. The half that turns is `thick`
+ * of the open body's length along the hinge thick.
  */
-export function foldLayout(closed: FoldSide, open: FoldSide, across: boolean): FoldLayout {
+export function foldLayout(closed: FoldSide, open: FoldSide, across: boolean, thick = THICKNESS): FoldLayout {
   const shutBox = boxOf(closed);
   const openBox = boxOf(open);
   const middle = {
@@ -273,6 +282,7 @@ export function foldLayout(closed: FoldSide, open: FoldSide, across: boolean): F
     folded: { x: at.x - shut.x * at.scale, y: at.y - shut.y * at.scale, scale: at.scale },
     unfolded: placeOf(open),
     depth: DEPTH * (across ? open.size.width : open.size.height),
+    thickness: thick * (across ? height : width),
   };
 }
 
@@ -296,103 +306,66 @@ export function foldFrame(layout: FoldLayout, open: number): FoldFrame {
   const { folded, unfolded } = layout;
   const turn = layout.across ? "rotateY" : "rotateX";
   const view = `perspective(${num(layout.depth)}px)`;
-  const leaf = (degrees: number) => `${view} ${turn}(${num(degrees)}deg)`;
+  const half = num(layout.thickness / 2);
+  // Each face is half the thickness out from the line it turns about, which is half way through the half.
+  const leaf = (degrees: number) => `${view} translateZ(${-half}px) ${turn}(${num(degrees)}deg) translateZ(${half}px)`;
+  const edge = faceEdge(layout);
   return {
     place: {
       x: lerp(folded.x, unfolded.x, open),
       y: lerp(folded.y, unfolded.y, open),
       scale: lerp(folded.scale, unfolded.scale, open),
     },
-    inner: angle < 90 ? leaf(angle) : null,
-    outer: angle < 90 ? null : leaf(angle - 180),
+    inner: angle < edge ? leaf(angle) : null,
+    outer: angle >= 180 - edge ? leaf(angle - 180) : null,
     lift: num(Math.sin((angle * Math.PI) / 180)),
     degrees: num(angle < 90 ? angle : angle - 180),
   };
 }
 
-/** The turning half's 3D metallic outer edge thickness in screen css px, proportional to the body. */
-export function edgeThickness(layout: FoldLayout): number {
-  return Math.max(18, Math.round(Math.min(layout.open.width, layout.open.height) * 0.035));
-}
-
-/** Share of each outer corner radius to inset the flat side rail so its ends stay flush inside curved bezels. */
-const EDGE_CORNER_INSET = 0.68;
-
 /**
- * The span of the turning half's metallic outer edge rail along the hinge
- * axis, inset from both ends by the open and closed bodies' outer corner radii
- * so the flat rail never protrudes past rounded bezel corners.
+ * How far the half turns, in degrees, before its open face turns its back
+ * on the viewer: a right angle where it has no thickness, a little less
+ * where its face stands out from the line it turns about. Its folded face
+ * faces the viewer as far from shut. Between the two only its edge does.
  */
-export function edgeRange(
-  layout: FoldLayout,
-  openCorners: readonly [number, number],
-  closedCorners: readonly [number, number],
-): { start: number; length: number } {
-  const full = layout.across ? layout.open.height : layout.open.width;
-  const shutFrom = layout.across ? layout.shut.y : layout.shut.x;
-  const shutTo = shutFrom + (layout.across ? layout.shut.height : layout.shut.width);
-  const start = Math.max(
-    0,
-    Math.round(Math.max(openCorners[0] * EDGE_CORNER_INSET, shutFrom + closedCorners[0] * EDGE_CORNER_INSET)),
-  );
-  const end = Math.min(
-    full,
-    Math.round(Math.min(full - openCorners[1] * EDGE_CORNER_INSET, shutTo - closedCorners[1] * EDGE_CORNER_INSET)),
-  );
-  return end > start ? { start, length: end - start } : { start: 0, length: full };
-}
-
-/** The 3D transform and opacity of the turning half's metallic outer side rail at `open`. */
-export function foldEdge(
-  layout: FoldLayout,
-  open: number,
-  thickness: number,
-): { transform: string; opacity: number } {
-  const angle = 180 * (1 - open);
-  const lift = Math.sin((angle * Math.PI) / 180);
-  const shift = -thickness * (1 - open);
-  const view = `perspective(${num(layout.depth)}px)`;
-  if (layout.across) {
-    const span = lerp(layout.shut.width, layout.hinge, open);
-    return {
-      transform: `${view} rotateY(${num(angle)}deg) translateX(${num(-span)}px) rotateY(90deg) translateX(${num(shift)}px)`,
-      opacity: num(Math.min(1, lift * 12)),
-    };
-  }
-  const span = lerp(layout.shut.height, layout.open.height - layout.hinge, open);
-  return {
-    transform: `${view} rotateX(${num(angle)}deg) translateY(${num(span)}px) rotateX(-90deg) translateY(${num(shift)}px)`,
-    opacity: num(Math.min(1, lift * 12)),
-  };
+export function faceEdge(layout: FoldLayout): number {
+  const half = layout.thickness / 2;
+  return (Math.acos(half / (layout.depth + half)) * 180) / Math.PI;
 }
 
 /**
  * Where a point of the turning half, in its own css px, is seen with it
  * turned `degrees` about `pivot` as `foldFrame` turns it: about the hinge
- * running up and down, held `across`, else along, from `depth` px away.
+ * running up and down, held `across`, else along, from `depth` px away. The
+ * half is `thickness` px thick and turns about its middle, so its face, half
+ * of that out from the line it turns about, swings round the line.
  */
-export function seenAt(point: Point, pivot: Point, degrees: number, across: boolean, depth: number): Point {
+export function seenAt(point: Point, pivot: Point, degrees: number, across: boolean, depth: number, thickness = 0): Point {
   const angle = (degrees * Math.PI) / 180;
   const x = point.x - pivot.x;
   const y = point.y - pivot.y;
+  const half = thickness / 2;
+  const sin = Math.sin(angle);
+  const cos = Math.cos(angle);
   // How far it comes toward the viewer, and how much bigger that makes it.
-  const near = across ? -x * Math.sin(angle) : y * Math.sin(angle);
+  const near = (across ? -x * sin : y * sin) + half * (cos - 1);
   const grow = 1 / (1 - near / depth);
   return across
-    ? { x: pivot.x + x * Math.cos(angle) * grow, y: pivot.y + y * grow }
-    : { x: pivot.x + x * grow, y: pivot.y + y * Math.cos(angle) * grow };
+    ? { x: pivot.x + (x * cos + half * sin) * grow, y: pivot.y + y * grow }
+    : { x: pivot.x + x * grow, y: pivot.y + (y * cos - half * sin) * grow };
 }
 
 /**
  * How far out from the hinge the turned half `rect` is seen turned `degrees`
  * about `pivot` as `seenAt` sees it, as a share of the way to its free edge.
  */
-export function seenShare(rect: Rect, pivot: Point, degrees: number, across: boolean, depth: number): number {
+export function seenShare(rect: Rect, pivot: Point, degrees: number, across: boolean, depth: number, thickness = 0): number {
   const [from, to] = across ? [rect.x, rect.x + rect.width] : [rect.y, rect.y + rect.height];
   const at = across ? pivot.x : pivot.y;
   const far = Math.abs(from - at) > Math.abs(to - at) ? from : to;
   if (far === at) return 1;
-  const seen = seenAt(across ? { x: far, y: pivot.y } : { x: pivot.x, y: far }, pivot, degrees, across, depth);
+  const seen = seenAt(across ? { x: far, y: pivot.y } : { x: pivot.x, y: far }, pivot, degrees, across, depth, thickness);
   return clamp(((across ? seen.x : seen.y) - at) / (far - at));
 }
 

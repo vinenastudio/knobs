@@ -3,6 +3,7 @@ import { hush } from "../requests/quiet";
 import { BEZEL_URLS, DUO_FOLD } from "./bezelurls";
 import { deviceOf, foldOrientation, formId, formOf, screenOf, turn } from "./devices";
 import { type FoldShots, openOf, shotAt, shotsWindow, towardFrom } from "./fold";
+import { BODIES } from "./mockdata";
 import {
   islandOf,
   type Mock,
@@ -421,12 +422,26 @@ export function bezelMock(id: string, orientation: OrientationValue): Mock | nul
   const island = islandOf(id);
   const flat = island && round("sensor", { ...island, x: inset.left + island.x, y: inset.top + island.y });
   const parts = flat ? [turned ? turnRect(flat, width, height, clockwise) : flat] : [];
+  // The body itself, its buttons left out, as the drawn mock has it around the screen, held as the image is.
+  const shape = BODIES[id];
+  const across = orientation === "landscape";
+  const rim = shape && (across ? turnSides(shape.bezel, device.clockwise === true) : shape.bezel);
+  const shown = turned ? { width: screen.height, height: screen.width } : screen;
+  const body = rim
+    ? {
+        x: sides.left - rim.left,
+        y: sides.top - rim.top,
+        width: shown.width + rim.left + rim.right,
+        height: shown.height + rim.top + rim.bottom,
+      }
+    : { x: 0, y: 0, ...size };
+  const bodyRadius = shape ? (across ? turnRadius(shape.bodyRadius, device.clockwise === true) : shape.bodyRadius) : 0;
   return {
     ...size,
     inset: sides,
-    body: { x: 0, y: 0, ...size },
+    body,
     screenRadius: turned ? turnRadius(bezel.radius, clockwise) : bezel.radius,
-    bodyRadius: 0,
+    bodyRadius,
     parts,
     image: {
       file: bezel.file,

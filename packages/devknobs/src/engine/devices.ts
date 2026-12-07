@@ -30,6 +30,8 @@ export interface DevicePreset {
   aliases?: readonly string[];
   /** Hinge direction when folded upright: vertical (book, default) or horizontal (clamshell). */
   hinge?: "vertical" | "horizontal";
+  /** How thick a foldable's half is open, as a share of the open body's length along the hinge. */
+  thickness?: number;
   /**
    * A device that folds: the screen it shows in each posture, which takes the
    * place of the fields above where it has its own. Held upright folded, its
@@ -95,6 +97,8 @@ export const DEVICES: readonly DevicePreset[] = [
     ua: "iphone-safari",
     touch: true,
     kind: "phone",
+    // About 5 mm thick open, along a body about 160 mm long: a guess, as its fold is drawn from Apple's own frames.
+    thickness: 5 / 160,
     postures: {
       // Held across, its top goes to the right, the camera hole to the bottom
       // right, clear of Safari's top bar, as on the iOS 27.1 simulator.
@@ -280,6 +284,8 @@ export const DEVICES: readonly DevicePreset[] = [
     touch: true,
     kind: "phone",
     aliases: ["samsung"],
+    // Taken as the Fold 7's: 4.2 mm thick open, 158.4 mm tall.
+    thickness: 4.2 / 158.4,
     postures: {
       closed: { id: "galaxy-z-fold-8-closed", label: "Galaxy Z Fold 8 (closed)" },
       open: {
@@ -303,6 +309,8 @@ export const DEVICES: readonly DevicePreset[] = [
     touch: true,
     kind: "phone",
     aliases: ["samsung"],
+    // 4.2 mm thick open, 158.4 mm tall.
+    thickness: 4.2 / 158.4,
     postures: {
       closed: { id: "galaxy-z-fold-7-closed", label: "Galaxy Z Fold 7 (closed)" },
       open: {
@@ -325,6 +333,8 @@ export const DEVICES: readonly DevicePreset[] = [
     kind: "phone",
     aliases: ["samsung"],
     hinge: "horizontal",
+    // 6.5 mm thick open, 75.2 mm wide, which is its length along the hinge.
+    thickness: 6.5 / 75.2,
     postures: {
       closed: { id: "galaxy-z-flip-8-closed", label: "Galaxy Z Flip 8 (closed)" },
       open: {

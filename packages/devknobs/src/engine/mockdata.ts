@@ -260,18 +260,21 @@ export const BODIES: Record<string, Body> = {
     buttons: [right(274.1, 75.7), right(393.8, 139.4)],
   },
   // Samsung Galaxy Z Fold 8: 10:16 cover with the hinge on the left, opening to a 4:3 inner screen.
+  // The Galaxies' bezels and body radii are measured on their images: each
+  // side where the body, its buttons left out, turns opaque, and each corner
+  // by where its diagonal does.
   "galaxy-z-fold-8-closed": {
-    bezel: sides(21.7, 23, 21.2, 26.3),
+    bezel: sides(21.2, 22.4, 20, 25.7),
     screenRadius: 10,
-    bodyRadius: 32,
+    bodyRadius: [26, 21, 21, 25],
     out: 2.5,
     front: [dot("sensor", 237.4, 25.3, 23.4)],
     buttons: [right(200, 112), right(344, 68, 1.4)],
   },
   "galaxy-z-fold-8-open": {
-    bezel: sides(22.9, 22.4, 21.3, 21.6),
+    bezel: sides(20.5, 21.6, 20.5, 20.8),
     screenRadius: 6,
-    bodyRadius: 28,
+    bodyRadius: [21.5, 21.5, 18.8, 18.8],
     out: 2.5,
     front: [dot("sensor", 26.2, 233.9, 23.1)],
     buttons: [top(200, 112), top(344, 68, 1.4)],
@@ -279,17 +282,17 @@ export const BODIES: Record<string, Body> = {
   // Samsung Galaxy Z Fold 7: slim 21:9 cover with the hinge on the left, and
   // near-square 8.0" inner display with a punch-hole camera in its right half.
   "galaxy-z-fold-7-closed": {
-    bezel: sides(22.1, 24.6, 22, 28),
+    bezel: sides(21.3, 20.4, 21.1, 27.2),
     screenRadius: [8, 14, 14, 8],
-    bodyRadius: [10, 36, 36, 10],
+    bodyRadius: [26, 20.3, 20.3, 26],
     out: 2.5,
     front: [dot("sensor", 206, 23.4, 22.9)],
     buttons: [right(240, 128), right(405, 76, 1.4)],
   },
   "galaxy-z-fold-7-open": {
-    bezel: sides(25.1, 26.8, 24, 23.3),
+    bezel: sides(24.2, 22.5, 24, 23.3),
     screenRadius: 14,
-    bodyRadius: 38,
+    bodyRadius: 20.6,
     out: 2.5,
     front: [dot("sensor", 661.2, 23.3, 30.7)],
     buttons: [right(244, 130), right(412, 77, 1.4)],
@@ -297,17 +300,17 @@ export const BODIES: Record<string, Body> = {
   // Samsung Galaxy Z Flip 8: 4.1" clamshell FlexWindow with horizontal hinge at
   // the top and dual rear lenses + flash at bottom-right, opening to a 6.9" 21:9 inner display.
   "galaxy-z-flip-8-closed": {
-    bezel: sides(34.1, 19.7, 16.6, 15.5),
+    bezel: sides(33.6, 15.9, 16.1, 15),
     screenRadius: [8, 8, 35, 35],
-    bodyRadius: [14, 14, 48, 48],
+    bodyRadius: [37.4, 39, 47.1, 47.1],
     out: 2.5,
     front: [dot("lens", 356, 404, 52), dot("lens", 294, 404, 52), dot("lens", 248, 404, 14)],
     buttons: [right(140, 112), right(282, 68, 1.4)],
   },
   "galaxy-z-flip-8-open": {
-    bezel: sides(20.2, 21.3, 19.4, 19.2),
+    bezel: sides(19.5, 18.6, 19.4, 18.6),
     screenRadius: [26, 26, 25, 25],
-    bodyRadius: 46,
+    bodyRadius: [46.1, 46.1, 46.1, 43.8],
     out: 2.5,
     front: [dot("sensor", 205.9, 23.3, 21.5)],
     buttons: [right(228, 118), right(384, 72, 1.4)],

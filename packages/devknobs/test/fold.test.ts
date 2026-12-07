@@ -10,11 +10,9 @@ import {
   brightness,
   darkAt,
   edgeLight,
-  edgeRange,
-  edgeThickness,
+  faceEdge,
   flatMatrix,
   FOLD_WAIT,
-  foldEdge,
   foldFrame,
   foldLayout,
   type FoldSide,
@@ -67,11 +65,13 @@ import {
   towardFrom,
   shotWindow,
   shownAt,
+  THICKNESS,
   turnBlur,
   uvOf,
   wipeAmount,
   wipeLight,
 } from "../src/engine/fold";
+import { cross, mat4Point, matrix3d, outlineOf, outlinePoints, slabMatrix, slabWalls, wallLight, wallMatrix } from "../src/engine/foldslab";
 import { bezelMock } from "../src/engine/bezels";
 import { caseOver, flipFace, flipMock, flipPoint } from "../src/engine/foldflip";
 import { blurAt, freeOf, screenLook } from "../src/engine/foldgl";
@@ -390,26 +390,44 @@ describe("foldFrame", () => {
   test("is the folded body alone when shut, and the open body flat when open", () => {
     const shut = foldFrame(layout, 0);
     expect(shut.inner).toBeNull();
-    expect(shut.outer).toBe(`perspective(${Math.round(layout.depth * 100) / 100}px) rotateY(0deg)`);
+    const half = Math.round((layout.thickness / 2) * 100) / 100;
+    expect(shut.outer).toBe(
+      `perspective(${Math.round(layout.depth * 100) / 100}px) translateZ(${-half}px) rotateY(0deg) translateZ(${half}px)`,
+    );
     expect(shut.place).toEqual(layout.folded);
     expect(shut.lift).toBe(0);
     const flat = foldFrame(layout, 1);
     expect(flat.outer).toBeNull();
-    expect(flat.inner).toEndWith("rotateY(0deg)");
+    expect(flat.inner).toContain(" rotateY(0deg) ");
     expect(flat.place).toEqual(layout.unfolded);
   });
 
   test("turns the half toward the viewer about the hinge, its inside up to a right angle, its outside past", () => {
     const rising = foldFrame(layout, 2 / 3);
-    expect(rising.inner).toEndWith("rotateY(60deg)");
+    expect(rising.inner).toContain(" rotateY(60deg) ");
     expect(rising.outer).toBeNull();
     expect(rising.lift).toBeCloseTo(Math.sin(Math.PI / 3), 2);
     const past = foldFrame(layout, 1 / 3);
     expect(past.inner).toBeNull();
-    expect(past.outer).toEndWith("rotateY(-60deg)");
-    expect(foldFrame(foldLayout(sides(false).closed, sides(false).open, false), 2 / 3).inner).toEndWith(
-      "rotateX(60deg)",
+    expect(past.outer).toContain(" rotateY(-60deg) ");
+    expect(foldFrame(foldLayout(sides(false).closed, sides(false).open, false), 2 / 3).inner).toContain(
+      " rotateX(60deg) ",
     );
+  });
+
+  test("shows neither face edge on, where only the side wall faces the viewer, and switches at a right angle with no thickness", () => {
+    const edge = faceEdge(layout);
+    expect(edge).toBeLessThan(90);
+    expect(edge).toBeGreaterThan(89);
+    const square = foldFrame(layout, 0.5);
+    expect(square.inner).toBeNull();
+    expect(square.outer).toBeNull();
+    expect(foldFrame(layout, 1 - (edge - 0.01) / 180).inner).not.toBeNull();
+    expect(foldFrame(layout, (edge - 0.01) / 180).outer).not.toBeNull();
+    const thin = { ...layout, thickness: 0 };
+    expect(faceEdge(thin)).toBeCloseTo(90, 9);
+    expect(foldFrame(thin, 0.5).outer).not.toBeNull();
+    expect(foldFrame(thin, 0.5 + 1e-4).inner).not.toBeNull();
   });
 
   test("moves from where it is drawn shut to where open as it opens", () => {
@@ -419,48 +437,138 @@ describe("foldFrame", () => {
   });
 });
 
-describe("foldEdge", () => {
-  const across = foldLayout(sides(true).closed, sides(true).open, true);
-  const along = foldLayout(sides(false).closed, sides(false).open, false);
+describe("the half that turns as a solid", () => {
+  const layouts = [true, false].map((across) => foldLayout(sides(across).closed, sides(across).open, across));
+  const [across, along] = layouts;
+  if (!across || !along) throw new Error("no layouts");
+  const near = (a: { x: number; y: number }, b: { x: number; y: number }, digits = 6) => {
+    expect(a.x).toBeCloseTo(b.x, digits);
+    expect(a.y).toBeCloseTo(b.y, digits);
+  };
+  /** A point of a side's own css px in the solid's space: the folded body's mirrored across the hinge. */
+  const inSlab = (layout: typeof across, point: { x: number; y: number }, side: "inner" | "outer") => {
+    const pivot = layout.pivots[side];
+    const x = point.x - pivot.x;
+    const y = point.y - pivot.y;
+    const half = layout.thickness / 2;
+    if (side === "inner") return [x, y, half] as const;
+    return layout.across ? ([-x, y, -half] as const) : ([x, -y, -half] as const);
+  };
 
-  test("scales rail thickness to the open body's shorter side with an 18 px floor", () => {
-    expect(edgeThickness(across)).toBe(Math.round(Math.min(across.open.width, across.open.height) * 0.035));
-    expect(edgeThickness({ ...across, open: { width: 320, height: 600 } })).toBe(18);
+  test("is the share of the open body's length along the hinge thick that the device says", () => {
+    expect(across.thickness).toBeCloseTo(THICKNESS * across.open.height, 9);
+    expect(along.thickness).toBeCloseTo(THICKNESS * along.open.width, 9);
+    const fold7 = foldLayout(sides(true).closed, sides(true).open, true, 4.2 / 158.4);
+    expect(fold7.thickness).toBeCloseTo((4.2 / 158.4) * fold7.open.height, 9);
   });
 
-  test("insets the rail from rounded outer corners of both open and closed bodies", () => {
-    const bare = edgeRange(across, [0, 0], [0, 0]);
-    expect(bare.start).toBeGreaterThanOrEqual(0);
-    expect(bare.start + bare.length).toBeLessThanOrEqual(across.open.height);
-
-    const rounded = edgeRange(across, [40, 40], [40, 40]);
-    expect(rounded.start).toBeGreaterThan(bare.start);
-    expect(rounded.length).toBeLessThan(bare.length);
-
-    const alongRounded = edgeRange(along, [45, 45], [50, 50]);
-    expect(alongRounded.start).toBeGreaterThan(25);
-    expect(alongRounded.start + alongRounded.length).toBeLessThan(along.open.width - 25);
-
-    // Degenerate tiny bodies fall back to the full span instead of negative length.
-    const tiny = edgeRange({ ...across, open: { width: 20, height: 20 }, shut: { x: 10, y: 0, width: 10, height: 20 } }, [50, 50], [50, 50]);
-    expect(tiny).toEqual({ start: 0, length: 20 });
+  test("lies each face exactly where it lies flat, open and shut", () => {
+    for (const layout of layouts) {
+      for (const point of [{ x: 10, y: 20 }, { x: 300, y: 500 }, { x: 0, y: 0 }]) {
+        near(mat4Point(slabMatrix(layout, 0), inSlab(layout, point, "inner")), point);
+        const shut = { x: layout.shut.x + point.x, y: layout.shut.y + point.y };
+        near(mat4Point(slabMatrix(layout, 180), inSlab(layout, point, "outer")), shut);
+      }
+    }
   });
 
-  test("hides at flat ends and stands full opacity perpendicular to the turning half", () => {
-    const thickness = edgeThickness(across);
-    expect(foldEdge(across, 0, thickness).opacity).toBe(0);
-    expect(foldEdge(across, 1, thickness).opacity).toBe(0);
+  test("stands its faces the thickness apart square to the screen, each side of the line it turns about", () => {
+    for (const layout of layouts) {
+      const far = { ...layout, depth: 1e12 };
+      const { pivots, thickness } = layout;
+      const out = layout.across ? { x: pivots.inner.x - 200, y: pivots.inner.y } : { x: pivots.inner.x, y: pivots.inner.y + 200 };
+      const inner = mat4Point(slabMatrix(far, 90), inSlab(layout, out, "inner"));
+      const back = layout.across ? { x: pivots.outer.x + 200, y: pivots.outer.y } : { x: pivots.outer.x, y: pivots.outer.y - 200 };
+      const outer = mat4Point(slabMatrix(far, 90), inSlab(layout, back, "outer"));
+      const [i, o, at] = layout.across ? [inner.x, outer.x, pivots.inner.x] : [inner.y, outer.y, pivots.inner.y];
+      expect(Math.abs(i - o)).toBeCloseTo(thickness, 3);
+      expect(Math.sign(i - at)).toBe(-Math.sign(o - at));
+      expect(Math.abs(i - at)).toBeCloseTo(thickness / 2, 3);
+    }
+  });
 
-    const midAcross = foldEdge(across, 0.5, thickness);
-    expect(midAcross.opacity).toBe(1);
-    expect(midAcross.transform).toContain("rotateY(90deg)");
-    expect(midAcross.transform).toContain(`translateX(${Math.round((-thickness / 2) * 100) / 100}px)`);
+  test("sees a point of either face where the face's css transform puts it", () => {
+    for (const layout of layouts) {
+      for (const degrees of [10, 45, 80, 100, 135, 170]) {
+        const side = degrees < 90 ? "inner" : "outer";
+        const pivot = layout.pivots[side];
+        const turned = side === "inner" ? degrees : degrees - 180;
+        for (const point of [{ x: 40, y: 60 }, { x: 250, y: 410 }]) {
+          const seen = seenAt(point, pivot, turned, layout.across, layout.depth, layout.thickness);
+          const flat = side === "inner" ? pivot : { x: layout.shut.x + pivot.x, y: layout.shut.y + pivot.y };
+          const css = mat4Point(slabMatrix(layout, degrees), inSlab(layout, point, side));
+          near({ x: seen.x - pivot.x, y: seen.y - pivot.y }, { x: css.x - flat.x, y: css.y - flat.y }, 6);
+        }
+      }
+    }
+  });
 
-    const midAlong = foldEdge(along, 0.5, thickness);
-    expect(midAlong.opacity).toBe(1);
-    expect(midAlong.transform).toContain("rotateX(90deg)");
-    expect(midAlong.transform).toContain("rotateX(-90deg)");
-    expect(midAlong.transform).toContain(`translateY(${Math.round((-thickness / 2) * 100) / 100}px)`);
+  const rect = { x: 0, y: 0, width: 920, height: 1020 };
+  const pivot = { x: 460, y: 510 };
+  const open = outlineOf(rect, [20, 22, 24, 26], pivot, true, "inner");
+  const shut = outlineOf({ x: 0, y: 8, width: 460, height: 1004 }, [30, 18, 16, 30], { x: 0, y: 502 }, true, "outer");
+
+  test("outlines each side from the hinge round its free corners back to the hinge, the same number of points on each", () => {
+    expect(open).toEqual({ reach: 460, from: -510, to: 510, radii: [20, 26] });
+    expect(shut.radii).toEqual([18, 16]);
+    const inside = outlinePoints(open);
+    const outside = outlinePoints(shut);
+    expect(inside.length).toBe(outside.length);
+    expect(inside.length).toBeGreaterThan(120);
+    expect(inside[0]).toEqual([0, -510]);
+    expect(inside.at(-1)).toEqual([0, 510]);
+    expect(outside[0]?.[0]).toBe(0);
+    // Every point of a corner is on its circle, and the corners hold most of the points.
+    const centers: [number, number, number][] = [[440, -490, 20], [434, 484, 26]];
+    const round = inside.filter(([s, t]) => centers.some(([cs, ct, r]) => Math.abs(Math.hypot(s - cs, t - ct) - r) < 1e-9 && s > cs));
+    expect(round.length).toBeGreaterThan(inside.length / 2);
+    for (const [s, t] of inside) {
+      expect(s).toBeLessThanOrEqual(460 + 1e-9);
+      expect(t).toBeGreaterThanOrEqual(-510 - 1e-9);
+      expect(t).toBeLessThanOrEqual(510 + 1e-9);
+    }
+  });
+
+  const walls = slabWalls(open, shut, 27, true);
+
+  test("faces each piece of wall out of the solid, its front the side css draws", () => {
+    expect(walls.length).toBeGreaterThan(100);
+    for (const wall of walls) {
+      const middle = wall.origin.map((value, axis) => value + ((wall.along[axis] ?? 0) + (wall.down[axis] ?? 0)) / 2);
+      // Out from the middle of the half, which is half way out to its free edge.
+      const from = [(middle[0] ?? 0) + 230, middle[1] ?? 0, 0];
+      const outward = wall.normal[0] * (from[0] ?? 0) + wall.normal[1] * (from[1] ?? 0);
+      expect(outward).toBeGreaterThan(0);
+      const front = cross(wall.along, wall.down);
+      expect(front[0] * wall.normal[0] + front[1] * wall.normal[1] + front[2] * wall.normal[2]).toBeGreaterThan(0);
+      expect(wall.height).toBeGreaterThanOrEqual(27);
+    }
+  });
+
+  test("lays each piece from the open face's outline to the folded face's, seen as the faces are", () => {
+    const layout = { ...across, thickness: 27 };
+    for (const wall of walls) {
+      const matrix = wallMatrix(layout, wall, 63);
+      near(mat4Point(matrix, [0, 0, 0]), mat4Point(slabMatrix(layout, 63), wall.origin), 6);
+      const corner = wall.origin.map((value, axis) => value + (wall.along[axis] ?? 0) + (wall.down[axis] ?? 0));
+      near(mat4Point(matrix, [wall.width, wall.height, 0]), mat4Point(slabMatrix(layout, 63), [corner[0] ?? 0, corner[1] ?? 0, corner[2] ?? 0]), 6);
+      expect(Math.abs(wall.origin[2] - 13.5) < 1e-9 || Math.abs(wall.origin[2] + 13.5) < 1e-9).toBe(true);
+    }
+    const [first] = walls;
+    if (!first) throw new Error("no walls");
+    expect(matrix3d(wallMatrix(layout, first, 63))).toMatch(/^matrix3d\((-?[\d.e-]+, ){15}-?[\d.e-]+\)$/);
+  });
+
+  test("lights a piece by how it faces the lamp at the upper left, the other way round laid out turned over", () => {
+    const layout = { ...across, thickness: 27 };
+    const free = walls.find((wall) => wall.normal[0] < -0.999);
+    const top = walls.find((wall) => wall.normal[1] < -0.999);
+    const bottom = walls.find((wall) => wall.normal[1] > 0.999);
+    if (!free || !top || !bottom) throw new Error("no walls");
+    // Turned square to the screen, the free edge faces the viewer.
+    expect(wallLight(layout, top, 90)).toBeGreaterThan(wallLight(layout, bottom, 90));
+    expect(wallLight(layout, top, 90, true)).toBeLessThan(wallLight(layout, bottom, 90, true));
+    expect(wallLight(layout, free, 90)).toBeGreaterThan(wallLight(layout, free, 10));
   });
 });
 
@@ -1125,12 +1233,17 @@ describe("flipMock", () => {
     // Anticlockwise, its `turn` the upright mock's width.
     expect(over.image?.clockwise).toBeUndefined();
     expect(over.image?.turn).toBe(upright.width);
-    expect(flipMock(over)).toEqual(cover);
+    const back = flipMock(over);
+    expect({ ...back, body: null }).toEqual({ ...cover, body: null });
+    // Its body, buttons left out, goes back where it was, but for a rounding.
+    for (const key of ["x", "y", "width", "height"] as const) expect(back.body[key]).toBeCloseTo(cover.body[key], 9);
     // A picture of its own is drawn half round.
     const inner = bezelMock("iphone-duo-open", "portrait");
     if (!inner?.image) throw new Error("no bezels");
     expect(flipMock(inner).image).toEqual({ ...inner.image, over: true });
-    expect(flipMock(flipMock(inner))).toEqual(inner);
+    const twice = flipMock(flipMock(inner));
+    expect({ ...twice, body: null }).toEqual({ ...inner, body: null });
+    for (const key of ["x", "y", "width", "height"] as const) expect(twice.body[key]).toBeCloseTo(inner.body[key], 9);
   });
 });
 

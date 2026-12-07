@@ -1653,17 +1653,17 @@ describe("a foldable folding", () => {
     // laid out open, the half that stays live under a dim, the copy turning over it.
     const style = (name: string, key: string) => String(Reflect.get(byClass(name)?.style ?? {}, key) ?? "");
     // Each side of the half that turns is its body, the window onto the page its screen is, and the shade over
-    // it, plus the turning half's 3D metallic outer edge rail, and nothing down the hinge.
+    // it, then the side wall between the two, and nothing down the hinge.
     const leaves = () => byClass("fold")?.children[0]?.children ?? [];
     expect(Reflect.get(frameElement().style, "width")).toBe("466px");
     expect(leaves()).toHaveLength(7);
     // Its body whole, only its screen faded, so nothing behind the device shows through.
     expect(Reflect.get(leaves()[3]?.style ?? {}, "opacity") || "").toBe("");
     expect(Reflect.get(leaves()[3]?.children[0]?.style ?? {}, "opacity")).toBe("0");
-    expect(String(Reflect.get(leaves()[3]?.style ?? {}, "transform"))).toEndWith("rotateY(0deg)");
+    expect(String(Reflect.get(leaves()[3]?.style ?? {}, "transform"))).toContain(" rotateY(0deg) ");
     // The first frame after the click draws it at rest still, and it moves on the next.
     for (const callback of frames.splice(0)) callback(1000);
-    expect(String(Reflect.get(leaves()[3]?.style ?? {}, "transform"))).toEndWith("rotateY(0deg)");
+    expect(String(Reflect.get(leaves()[3]?.style ?? {}, "transform"))).toContain(" rotateY(0deg) ");
     for (const callback of frames.splice(0)) callback(1016);
     expect(String(Reflect.get(leaves()[3]?.style ?? {}, "transform"))).toMatch(/rotateY\(-\d+(\.\d+)?deg\)/);
     for (let now = 1032; now < 1200; now += 16) {
