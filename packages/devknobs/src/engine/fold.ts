@@ -202,6 +202,8 @@ export interface FoldLayout {
   depth: number;
   /** How thick the half that turns is, in px: its open face and its folded one this far apart. */
   thickness: number;
+  /** The half turns about its open face's edge at the hinge, as `faceDepth` has it, not about its middle as the Duo's does. */
+  onFace: boolean;
 }
 
 /**
@@ -243,7 +245,7 @@ function placeOf(side: FoldSide): Place {
  * screens' middles line up along the hinge. The half that turns is `thick`
  * of the open body's length along the hinge thick.
  */
-export function foldLayout(closed: FoldSide, open: FoldSide, across: boolean, thick = THICKNESS): FoldLayout {
+export function foldLayout(closed: FoldSide, open: FoldSide, across: boolean, thick = THICKNESS, onFace = false): FoldLayout {
   const shutBox = boxOf(closed);
   const openBox = boxOf(open);
   const middle = {
@@ -283,6 +285,7 @@ export function foldLayout(closed: FoldSide, open: FoldSide, across: boolean, th
     unfolded: placeOf(open),
     depth: DEPTH * (across ? open.size.width : open.size.height),
     thickness: thick * (across ? height : width),
+    onFace,
   };
 }
 
@@ -306,9 +309,10 @@ export function foldFrame(layout: FoldLayout, open: number): FoldFrame {
   const { folded, unfolded } = layout;
   const turn = layout.across ? "rotateY" : "rotateX";
   const view = `perspective(${num(layout.depth)}px)`;
-  const half = num(layout.thickness / 2);
-  // Each face is half the thickness out from the line it turns about, which is half way through the half.
-  const leaf = (degrees: number) => `${view} translateZ(${-half}px) ${turn}(${num(degrees)}deg) translateZ(${half}px)`;
+  const leaf = (degrees: number) => {
+    const { lift, sink } = faceDepth(layout.thickness, layout.onFace, degrees);
+    return `${view} translateZ(${-num(sink)}px) ${turn}(${num(degrees)}deg) translateZ(${num(lift)}px)`;
+  };
   const edge = faceEdge(layout);
   return {
     place: {
@@ -316,7 +320,7 @@ export function foldFrame(layout: FoldLayout, open: number): FoldFrame {
       y: lerp(folded.y, unfolded.y, open),
       scale: lerp(folded.scale, unfolded.scale, open),
     },
-    inner: angle < edge ? leaf(angle) : null,
+    inner: angle < (layout.onFace ? 90 : edge) ? leaf(angle) : null,
     outer: angle >= 180 - edge ? leaf(angle - 180) : null,
     lift: num(Math.sin((angle * Math.PI) / 180)),
     degrees: num(angle < 90 ? angle : angle - 180),
@@ -324,48 +328,137 @@ export function foldFrame(layout: FoldLayout, open: number): FoldFrame {
 }
 
 /**
- * How far the half turns, in degrees, before its open face turns its back
- * on the viewer: a right angle where it has no thickness, a little less
- * where its face stands out from the line it turns about. Its folded face
- * faces the viewer as far from shut. Between the two only its edge does.
+ * How far the half has gone from standing square to the screen toward shut,
+ * 0 up to a right angle to 1 shut, smoothly, with the hinge turned `angle`
+ * degrees, 0 open to 180 shut. Up to a right angle the half turns about its
+ * open face's edge at the hinge and keeps that face its own size, so it
+ * meets the half that does not turn exactly; past it, as only its folded
+ * face can be seen, it sinks and grows to the folded body.
+ */
+export function foldShare(angle: number): number {
+  return smoothstep(90, 180, angle);
+}
+
+/** How far the half `thickness` px thick has sunk into the screen with the hinge turned `angle` degrees, 0 open to 180 shut: none up to a right angle, its thickness shut. */
+export function foldSink(thickness: number, angle: number): number {
+  return thickness * foldShare(angle);
+}
+
+/**
+ * Where a face of the half `thickness` px thick lies about the line it turns
+ * about, turned `degrees`, the open face up from 0 and the folded one down
+ * from 0: `lift` px out from the line, toward the viewer lying flat, and the
+ * line `sink` px into the screen. The Duo's half turns about its middle, each
+ * face half the thickness out. Turned `onFace`, it turns about its open
+ * face's edge at the hinge, which stays where it lies, and the folded face,
+ * the thickness behind, sinks as `foldSink` has it, so it lies on the screen
+ * shut.
+ */
+export function faceDepth(thickness: number, onFace: boolean, degrees: number): { lift: number; sink: number } {
+  if (!onFace) return { lift: thickness / 2, sink: thickness / 2 };
+  return degrees < 0 ? { lift: thickness, sink: foldSink(thickness, 180 + degrees) } : { lift: 0, sink: 0 };
+}
+
+/**
+ * How far the half turns, in degrees, before a face of it turns its back on
+ * the viewer: a right angle where it has no thickness, a little less where
+ * that face stands out from the line it turns about. Its open face faces the
+ * viewer that far from open, its folded face as far from shut; turned
+ * `onFace`, its open face up to a right angle, its edge on the line. Between
+ * the two only its side wall does.
  */
 export function faceEdge(layout: FoldLayout): number {
-  const half = layout.thickness / 2;
-  return (Math.acos(half / (layout.depth + half)) * 180) / Math.PI;
+  const { thickness, depth } = layout;
+  if (!layout.onFace) return (Math.acos(thickness / 2 / (depth + thickness / 2)) * 180) / Math.PI;
+  // Seen while the way it faces still points at the viewer: -cos > thickness / (depth + sink), which only grows with the angle.
+  const faces = (angle: number) => -Math.cos((angle * Math.PI) / 180) * (depth + foldSink(thickness, angle)) > thickness;
+  let [low, high] = [90, 180];
+  for (let step = 0; step < 48; step++) {
+    const middle = (low + high) / 2;
+    if (faces(middle)) high = middle;
+    else low = middle;
+  }
+  return 180 - high;
+}
+
+/**
+ * How a face of the half that turns is stretched about the point it turns
+ * about, so its outline is the solid's at that angle: `out` times as far from
+ * the hinge, `along` times as far along it, then moved `shift` px along it.
+ */
+export interface Stretch {
+  out: number;
+  along: number;
+  shift: number;
+}
+
+/** A face as it is drawn, not stretched. */
+export const UNSTRETCHED: Stretch = { out: 1, along: 1, shift: 0 };
+
+/** A point of a face as `stretch` has it, from the point it turns about, `x` and `y` in css px, the hinge running down held `across`. */
+export function stretchedFrom(x: number, y: number, stretch: Stretch, across: boolean): [number, number] {
+  return across ? [x * stretch.out, y * stretch.along + stretch.shift] : [x * stretch.along + stretch.shift, y * stretch.out];
+}
+
+/** `stretch` as css transform functions, about the face's transform origin, the point it turns about. */
+export function stretchCss(stretch: Stretch, across: boolean): string {
+  const shift = num(stretch.shift);
+  const [x, y] = across ? [0, shift] : [shift, 0];
+  const [wide, tall] = across ? [stretch.out, stretch.along] : [stretch.along, stretch.out];
+  return `translate(${x}px, ${y}px) scale(${Number(wide.toFixed(6))}, ${Number(tall.toFixed(6))})`;
 }
 
 /**
  * Where a point of the turning half, in its own css px, is seen with it
  * turned `degrees` about `pivot` as `foldFrame` turns it: about the hinge
  * running up and down, held `across`, else along, from `depth` px away. The
- * half is `thickness` px thick and turns about its middle, so its face, half
- * of that out from the line it turns about, swings round the line.
+ * half is `thickness` px thick; the open face is turned `degrees` up from 0,
+ * the folded one down from 0, each lying about the line it turns about as
+ * `faceDepth` has it, `onFace` or about its middle. The face is stretched as
+ * `stretch` has it before it turns.
  */
-export function seenAt(point: Point, pivot: Point, degrees: number, across: boolean, depth: number, thickness = 0): Point {
+export function seenAt(
+  point: Point,
+  pivot: Point,
+  degrees: number,
+  across: boolean,
+  depth: number,
+  thickness = 0,
+  stretch: Stretch = UNSTRETCHED,
+  onFace = false,
+): Point {
   const angle = (degrees * Math.PI) / 180;
-  const x = point.x - pivot.x;
-  const y = point.y - pivot.y;
-  const half = thickness / 2;
+  const [x, y] = stretchedFrom(point.x - pivot.x, point.y - pivot.y, stretch, across);
+  const { lift: behind, sink } = faceDepth(thickness, onFace, degrees);
   const sin = Math.sin(angle);
   const cos = Math.cos(angle);
   // How far it comes toward the viewer, and how much bigger that makes it.
-  const near = (across ? -x * sin : y * sin) + half * (cos - 1);
+  const near = (across ? -x * sin : y * sin) + behind * cos - sink;
   const grow = 1 / (1 - near / depth);
   return across
-    ? { x: pivot.x + (x * cos + half * sin) * grow, y: pivot.y + y * grow }
-    : { x: pivot.x + x * grow, y: pivot.y + (y * cos - half * sin) * grow };
+    ? { x: pivot.x + (x * cos + behind * sin) * grow, y: pivot.y + y * grow }
+    : { x: pivot.x + x * grow, y: pivot.y + (y * cos - behind * sin) * grow };
 }
 
 /**
  * How far out from the hinge the turned half `rect` is seen turned `degrees`
  * about `pivot` as `seenAt` sees it, as a share of the way to its free edge.
  */
-export function seenShare(rect: Rect, pivot: Point, degrees: number, across: boolean, depth: number, thickness = 0): number {
+export function seenShare(
+  rect: Rect,
+  pivot: Point,
+  degrees: number,
+  across: boolean,
+  depth: number,
+  thickness = 0,
+  stretch: Stretch = UNSTRETCHED,
+  onFace = false,
+): number {
   const [from, to] = across ? [rect.x, rect.x + rect.width] : [rect.y, rect.y + rect.height];
   const at = across ? pivot.x : pivot.y;
   const far = Math.abs(from - at) > Math.abs(to - at) ? from : to;
   if (far === at) return 1;
-  const seen = seenAt(across ? { x: far, y: pivot.y } : { x: pivot.x, y: far }, pivot, degrees, across, depth, thickness);
+  const seen = seenAt(across ? { x: far, y: pivot.y } : { x: pivot.x, y: far }, pivot, degrees, across, depth, thickness, stretch, onFace);
   return clamp(((across ? seen.x : seen.y) - at) / (far - at));
 }
 
@@ -1157,6 +1250,19 @@ export function paneBlurs(open: number, free = 1, pane: Pane = "inner"): (BlurFa
  */
 export function paneLook(pane: Pane, open: number, free = 1): PaneLook {
   return { ...paneShades(pane, open, free), blurs: paneBlurs(open, free, pane) };
+}
+
+/** How dark a screen that turns with no Wipe gets turned edge on to the viewer: it faces away from the light over the viewer's shoulder. */
+export const TILT_SHADE = 0.35;
+
+/**
+ * How the half that turns of a foldable with no Wipe looks, its face turned
+ * `degrees` from facing the viewer: its page crisp, none of it blurred, and
+ * one dark all over, more the further it is turned from the viewer.
+ */
+export function plainLook(degrees: number): PaneLook {
+  const dark = fine(TILT_SHADE * (1 - Math.abs(Math.cos((degrees * Math.PI) / 180))));
+  return { turned: [[0, dark]], flat: [[0, 0]], blurs: blurWidths().slice(1).map(() => null) };
 }
 
 /**

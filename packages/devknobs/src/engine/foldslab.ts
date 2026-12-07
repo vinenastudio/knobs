@@ -1,4 +1,4 @@
-import { fine, type FoldLayout, type Pair, type Point } from "./fold";
+import { faceDepth, fine, type FoldLayout, foldShare, foldSink, type Pair, type Point, type Stretch, UNSTRETCHED } from "./fold";
 import type { Rect } from "./mock";
 import type { Corners } from "./morph";
 
@@ -58,13 +58,18 @@ function mat4Way(matrix: Mat4, way: Vec3): Vec3 {
  * through its thickness at the hinge: x right, y down, z toward the viewer
  * with the half lying open. Its open face is half the thickness toward the
  * viewer, and its folded face as far the other way, mirrored across the hinge.
- * Turned `degrees`, 0 open to 180 shut, it is seen in the fold's own css px
- * through this matrix, as each face's transform sees it.
+ * Turned `degrees`, 0 open to 180 shut, about the line `faceDepth` has, it is
+ * seen in the fold's own css px through this matrix, as each face's
+ * transform sees it.
  */
 export function slabMatrix(layout: FoldLayout, degrees: number): Mat4 {
   const { x, y } = layout.pivots.inner;
   const view: Mat4 = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1 / layout.depth, 0, 0, 0, 1];
-  return mat4Mul(mat4Mul(translate3(x, y, 0), view), mat4Mul(translate3(0, 0, -layout.thickness / 2), turn3(degrees, layout.across)));
+  const half = layout.thickness / 2;
+  // As the open face's transform has it, from that face half the thickness up.
+  const { lift } = faceDepth(layout.thickness, layout.onFace, 0);
+  const sink = layout.onFace ? foldSink(layout.thickness, degrees) : half;
+  return mat4Mul(mat4Mul(translate3(x, y, 0), view), mat4Mul(translate3(0, 0, -sink), mat4Mul(turn3(degrees, layout.across), translate3(0, 0, lift - half))));
 }
 
 /**
@@ -104,9 +109,58 @@ export function outlineOf(rect: Rect, radii: Corners, pivot: Point, across: bool
 }
 
 /**
- * The outline that lies inside both `a` and `b`: the nearer free edge, the
- * inner of each side, and the rounder of each corner, so a wall straight
- * between two faces of these outlines reaches past neither.
+ * The solid's outline with the half turned `degrees`, 0 open to 180 shut:
+ * the open face's, `inner`, up to a right angle, while that face is the one
+ * in sight, the folded face's, `outer`, shut, and between, each part of it
+ * as far from the one to the other as `foldShare` has it, so it changes
+ * smoothly with the angle, corners too.
+ */
+export function slabOutline(inner: Outline, outer: Outline, degrees: number): Outline {
+  const share = foldShare(degrees);
+  const mix = (a: number, b: number) => a + (b - a) * share;
+  return {
+    reach: mix(inner.reach, outer.reach),
+    from: mix(inner.from, outer.from),
+    to: mix(inner.to, outer.to),
+    radii: [mix(inner.radii[0], outer.radii[0]), mix(inner.radii[1], outer.radii[1])],
+  };
+}
+
+/** The stretch that lays the outline `own` on `onto`: its free edge on `onto`'s, its sides on `onto`'s, the hinge where it is. */
+export function stretchOnto(own: Outline, onto: Outline): Stretch {
+  const along = own.to > own.from ? (onto.to - onto.from) / (own.to - own.from) : 1;
+  return { out: own.reach > 0 ? onto.reach / own.reach : 1, along, shift: onto.from - own.from * along };
+}
+
+/** The solid's outline with the half turned some angle, and how each face of it is stretched then, so both lie on that outline. */
+export interface Slab {
+  outline: Outline;
+  inner: Stretch;
+  outer: Stretch;
+}
+
+/**
+ * The half that turns as a solid `degrees` turned, 0 open to 180 shut: each
+ * face stretched onto `slabOutline`, a little, about the point it turns
+ * about, so the open face, the folded one and the wall between share one
+ * outline at every angle, and each face is cut to it. The open face is its
+ * own size and shape up to a right angle, as long as it is in sight, and the
+ * folded face shut.
+ */
+export function slabAt(inner: Outline, outer: Outline, degrees: number): Slab {
+  const blended = slabOutline(inner, outer, degrees);
+  const stretched = { inner: stretchOnto(inner, blended), outer: stretchOnto(outer, blended) };
+  if (degrees <= 90) return { outline: blended, ...stretched };
+  // Past a right angle the folded face is the one in sight: no corner of the outline is sharper than its own, stretched, so none of its body falls short of the wall.
+  const most = Math.max(stretched.outer.out, stretched.outer.along);
+  const round = (corner: 0 | 1) => Math.min(Math.max(blended.radii[corner], outer.radii[corner] * most), blended.reach, (blended.to - blended.from) / 2);
+  return { outline: { ...blended, radii: [round(0), round(1)] }, ...stretched };
+}
+
+/**
+ * The outline inside both `a` and `b`: the nearer free edge, the inner of
+ * each side, and the rounder of each corner, so a wall straight between two
+ * faces of these outlines reaches past neither. The Duo's wall goes round it.
  */
 export function outlineWithin(a: Outline, b: Outline): Outline {
   const reach = Math.min(a.reach, b.reach);
@@ -116,10 +170,80 @@ export function outlineWithin(a: Outline, b: Outline): Outline {
   return { reach, from, to, radii: [most(a.radii[0], b.radii[0]), most(a.radii[1], b.radii[1])] };
 }
 
+/** A point of an outline, out from the hinge and along it, as `stretch` lays it. */
+export function stretchPair([out, along]: Pair, stretch: Stretch): Pair {
+  return [out * stretch.out, along * stretch.along + stretch.shift];
+}
+
+/**
+ * A point of an outline, out from the hinge and along it, in a face's own
+ * css px: the open face's half, `inner`, lies beyond the hinge from the folded
+ * body, `outer`, which turns from its own pivot the other way.
+ */
+export function outlineAt([out, along]: Pair, pivot: Point, across: boolean, side: "inner" | "outer"): Point {
+  const sign = side === "inner" ? -1 : 1;
+  return across ? { x: pivot.x + sign * out, y: pivot.y + along } : { x: pivot.x + along, y: pivot.y - sign * out };
+}
+
+/** A point of an outline as it lay before `stretch` laid it where it is. */
+export function unstretchPair([out, along]: Pair, stretch: Stretch): Pair {
+  return [out / stretch.out, (along - stretch.shift) / stretch.along];
+}
+
+/**
+ * A face cut to `outline`, as a css `polygon` in its own css px, the face
+ * stretched as `stretch` has it: so once stretched, it is cut to the outline
+ * exactly at its corners. Its straight sides and free edge go `room` px
+ * further, which holds nothing of the body but its buttons, so they stay on
+ * it as it turns. Its hinge side goes `past` px past the hinge.
+ */
+export function outlineClip(
+  outline: Outline,
+  pivot: Point,
+  across: boolean,
+  side: "inner" | "outer",
+  past: number,
+  stretch: Stretch = UNSTRETCHED,
+  room = 0,
+): string {
+  const { reach, from, to, radii } = outline;
+  const [first, last] = radii;
+  const round = outlinePoints(outline);
+  const [corner, edge] = [OUTLINE_SIDE, OUTLINE_SIDE + OUTLINE_CORNER];
+  const [back, home] = [edge + OUTLINE_EDGE, edge + OUTLINE_EDGE + OUTLINE_CORNER];
+  const points: Pair[] = [
+    [-past * stretch.out, from - room],
+    ...round.slice(0, corner).map(([out]): Pair => [out, from - room]),
+    [reach - first, from - room],
+    ...round.slice(corner, edge),
+    ...round.slice(edge, back).map(([, along]): Pair => [reach + room, along]),
+    [reach + room, to - last],
+    ...round.slice(back, home),
+    [reach - last, to],
+    ...round.slice(home).map(([out]): Pair => [out, to + room]),
+    [-past * stretch.out, to + room],
+  ];
+  const css = (value: number) => `${Math.round(value * 1000) / 1000}px`;
+  return `polygon(${points
+    .map((pair) => outlineAt(unstretchPair(pair, stretch), pivot, across, side))
+    .map(({ x, y }) => `${css(x)} ${css(y)}`)
+    .join(", ")})`;
+}
+
 /** How many pieces each part of an outline is sampled in: a side, a corner, the free edge. */
 const OUTLINE_SIDE = 6;
 const OUTLINE_CORNER = 48;
 const OUTLINE_EDGE = 32;
+
+/** How many pieces of wall go round an outline. */
+const PIECES = 2 * OUTLINE_SIDE + 2 * OUTLINE_CORNER + OUTLINE_EDGE;
+
+/**
+ * The pieces of wall, by their place round the outline, whose middle has an
+ * antenna's break across the frame: on each side near the free edge, and on
+ * the free edge near each end, as on Samsung's foldables.
+ */
+export const ANTENNA: readonly number[] = [OUTLINE_SIDE - 2, OUTLINE_SIDE + OUTLINE_CORNER + 2].flatMap((index) => [index, PIECES - 1 - index]);
 
 /**
  * Points round an outline as how far out from the hinge and where along it,
@@ -148,8 +272,13 @@ export function outlinePoints(outline: Outline): Pair[] {
   return points;
 }
 
-/** A point of an outline, out from the hinge and along it, in the solid's space: the half turns from the hinge to the left held across, else down. */
-export function slabPoint([out, along]: Pair, z: number, across: boolean): Vec3 {
+/**
+ * A point of an outline, out from the hinge and along it, in the solid's
+ * space, as `stretch` lays it: the half turns from the hinge to the left held
+ * across, else down.
+ */
+export function slabPoint(pair: Pair, z: number, across: boolean, stretch: Stretch = UNSTRETCHED): Vec3 {
+  const [out, along] = stretchPair(pair, stretch);
   return across ? [-out, along, z] : [along, out, z];
 }
 
@@ -178,7 +307,7 @@ function length(a: Vec3): number {
 }
 
 /** How far each piece of the wall reaches over its neighbors, along the outline, in css px, so no seam shows between two. */
-const WALL_OVERLAP = 0.5;
+export const WALL_OVERLAP = 0.5;
 
 /**
  * One piece of the solid's side wall, from the open face's outline to the
@@ -197,10 +326,26 @@ export interface Wall {
 }
 
 /**
+ * A piece of wall with its rim on the face `rim` names, the one in sight,
+ * drawn `lip` px in from the face's edge, in the face, so the wall's edge
+ * lies under that face rather than on the face's own edge: two soft edges on
+ * one line let what is behind show through as a hairline. Drawn under the
+ * faces, the lip is hidden by the face.
+ */
+export function lipped(wall: Wall, lip: number, rim: "inner" | "outer"): Wall {
+  const inward = scaled(wall.normal, -lip);
+  const origin = rim === "inner" ? add(wall.origin, inward) : wall.origin;
+  const down = rim === "inner" ? sub(wall.down, inward) : add(wall.down, inward);
+  return { ...wall, origin, down, height: length(down) };
+}
+
+/**
  * The side wall of the half that turns, as the solid between its open face,
  * `inner`, and its folded face, `outer`, `thickness` px apart: a piece
  * between each two points next to each other round the outlines, from the
- * open face's to the folded face's. None along the hinge.
+ * open face's to the folded face's, its rim on the open face's outline
+ * exactly. With one outline for both, as `slabAt` has the solid, each piece
+ * is a strip square across the thickness. None along the hinge.
  */
 export function slabWalls(inner: Outline, outer: Outline, thickness: number, across: boolean): Wall[] {
   const near = outlinePoints(inner);
@@ -213,19 +358,22 @@ export function slabWalls(inner: Outline, outer: Outline, thickness: number, acr
     const p1 = slabPoint(a1, thickness / 2, across);
     const q0 = slabPoint(b0, -thickness / 2, across);
     const q1 = slabPoint(b1, -thickness / 2, across);
-    const run = scaled(add(sub(p1, p0), sub(q1, q0)), 0.5);
-    const wide = length(run);
-    if (wide < 1e-6) continue;
     const down = scaled(add(sub(q0, p0), sub(q1, p1)), 0.5);
-    const middle = scaled(add(add(p0, p1), add(q0, q1)), 0.25);
+    // A piece is a parallelogram, laid on the open face's outline exactly.
+    const [start, end] = [p0, p1];
+    const run = sub(end, start);
+    const wide = length(run);
+    // A corner with no radius has pieces of no length: kept, drawn as nothing, so the pieces stay the same in number at every angle.
+    const unit = wide > 1e-6 ? scaled(run, 1 / wide) : scaled(run, 0);
     // Round the outline the inside is on its left, toward the hinge and between its sides: out is the way round to the right of it.
     const out = a1[0] - a0[0] + b1[0] - b0[0];
     const way = a1[1] - a0[1] + b1[1] - b0[1];
     const flat = slabPoint([way, -out], 0, across);
     const normal = scaled(flat, 1 / (length(flat) || 1));
     // Its front faces out: the way along it is turned round where it would face in.
-    const along = scaled(run, (dot(cross(run, down), normal) > 0 ? 1 : -1) * (1 + (2 * WALL_OVERLAP) / wide));
-    const origin = sub(sub(middle, scaled(along, 0.5)), scaled(down, 0.5));
+    const forward = dot(cross(run, down), normal) > 0;
+    const along = scaled(unit, (forward ? 1 : -1) * (wide + 2 * WALL_OVERLAP));
+    const origin = forward ? sub(start, scaled(unit, WALL_OVERLAP)) : add(end, scaled(unit, WALL_OVERLAP));
     walls.push({ origin, along, down, normal, width: wide + 2 * WALL_OVERLAP, height: length(down) });
   }
   return walls;
@@ -234,13 +382,14 @@ export function slabWalls(inner: Outline, outer: Outline, thickness: number, acr
 /**
  * Where a piece of wall is drawn with the half turned `degrees`, 0 open to
  * 180 shut, as a css `matrix3d` from its own top left: as the faces are
- * seen, from the same point.
+ * seen, from the same point. Its box is drawn `box` css px, which the matrix
+ * lays on the piece whatever its size now.
  */
-export function wallMatrix(layout: FoldLayout, wall: Wall, degrees: number): Mat4 {
+export function wallMatrix(layout: FoldLayout, wall: Wall, degrees: number, box: { width: number; height: number } = wall): Mat4 {
   const { origin, along, down, normal } = wall;
   const own: Mat4 = [
-    ...scaled(along, 1 / wall.width), 0,
-    ...scaled(down, 1 / wall.height), 0,
+    ...scaled(along, 1 / box.width), 0,
+    ...scaled(down, 1 / box.height), 0,
     ...normal, 0,
     ...origin, 1,
   ];
@@ -270,11 +419,47 @@ const GLOSS = 24;
  * the lamp is still at the upper left of what the viewer sees.
  */
 export function wallLight(layout: FoldLayout, wall: Wall, degrees: number, over = false): number {
-  const [x, y, z] = mat4Way(turn3(degrees, layout.across), wall.normal);
-  const facing: Vec3 = over ? [-x, -y, z] : [x, y, z];
+  const facing = seenWay(layout, wall.normal, degrees, over);
   const lamp = scaled(LAMP, 1 / length(LAMP));
-  const half = add(lamp, [0, 0, 1]);
   const lit = Math.max(0, dot(facing, lamp));
-  const sheen = Math.max(0, dot(facing, scaled(half, 1 / length(half)))) ** GLOSS;
+  const sheen = Math.max(0, dot(facing, glint())) ** GLOSS;
   return fine(AMBIENT + DIFFUSE * lit + SHEEN * sheen);
+}
+
+/** A way of the solid as the viewer sees it with the half turned `degrees`, laid out turned half round where `over`. */
+function seenWay(layout: FoldLayout, way: Vec3, degrees: number, over: boolean): Vec3 {
+  const [x, y, z] = mat4Way(turn3(degrees, layout.across), way);
+  return over ? [-x, -y, z] : [x, y, z];
+}
+
+/** The way halfway between the lamp's and the viewer's: a surface facing it throws the lamp's light at the viewer. */
+function glint(): Vec3 {
+  const half = add(scaled(LAMP, 1 / length(LAMP)), [0, 0, 1]);
+  return scaled(half, 1 / length(half));
+}
+
+/**
+ * How round the frame is across its thickness: its surface turns this far,
+ * in radians, from facing straight out at its middle to each rim, where it
+ * meets the glass of a face.
+ */
+const RAIL_ROUND = 1.05;
+const RAIL_GLOSS = 6;
+
+/**
+ * Where the lamp's glint lies across a piece of wall with the half turned
+ * `degrees`, as a share of the way from the open face's rim, 0, to the folded
+ * face's, 1, and how bright it is there, 0 to 1. The frame is round across, so
+ * the glint is where its surface faces halfway between the lamp and the
+ * viewer, and it rolls across as the half turns. Past either rim it is off
+ * the piece.
+ */
+export function wallShine(layout: FoldLayout, wall: Wall, degrees: number, over = false): { at: number; strength: number } {
+  const half = glint();
+  const out = dot(seenWay(layout, wall.normal, degrees, over), half);
+  const up = dot(seenWay(layout, [0, 0, 1], degrees, over), half);
+  const best = Math.atan2(up, out);
+  const turn = Math.max(-RAIL_ROUND, Math.min(RAIL_ROUND, best));
+  const strength = Math.max(0, out * Math.cos(turn) + up * Math.sin(turn)) ** RAIL_GLOSS;
+  return { at: fine((RAIL_ROUND - best) / (2 * RAIL_ROUND)), strength: fine(strength) };
 }

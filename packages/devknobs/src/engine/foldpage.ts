@@ -1,5 +1,5 @@
 import { type BarsKnobs, copyBars, type Drawn, withBars } from "./barshot";
-import { type BlurFade, blurWidths, type FoldLayout, type FoldSide, freeShades, type Pane, paneBlurs, paneShades, type Point, screenDim, type Shades } from "./fold";
+import { type BlurFade, blurWidths, type FoldLayout, type FoldSide, freeShades, type Pane, paneBlurs, paneShades, plainLook, type Point, screenDim, type Shades } from "./fold";
 import type { Mock, Rect } from "./mock";
 import { corners } from "./mockdraw";
 import { type ScreenGl, screenGl } from "./foldgl";
@@ -33,6 +33,8 @@ export interface Panel {
   widths: number[];
   /** Why its pictures are laid over each other, where WebGL2 does not draw the page, in a plain sentence. */
   why: string;
+  /** Is it lit and blurred by Apple's Wipe, or only the sharp page, turned with the half, as on a foldable with none? */
+  wipe: boolean;
   /** The dark of the picture as it lies, and of the screen as it turns. */
   flat: HTMLElement;
   shade: HTMLElement;
@@ -80,7 +82,8 @@ export function placeAt(node: HTMLElement, rect: Rect): HTMLElement {
 /** Put `shot` on a leaf's stage, and the same blurred over it, as much as was shown before. */
 export function paintLeaf(leaf: Panel, shot: HTMLCanvasElement): void {
   const { across } = leaf;
-  const widths = blurWidths();
+  // With no Wipe nothing is blurred: only the sharp page.
+  const widths = leaf.wipe ? blurWidths() : blurWidths().slice(0, 1);
   const blurred = blurPictures(shot, leaf.width, across, widths.slice(1));
   const next = [shot, ...blurred.map((blur) => blur.canvas)].map(fill);
   for (const { canvas: picture, long } of blurred) {
@@ -280,6 +283,20 @@ export function light(panel: Panel, open: number, free: number | null, out: numb
 }
 
 /**
+ * Light the page on a screen of the half that turns of a foldable with no
+ * Wipe, its face turned `degrees` from facing the viewer, as `plainLook` has
+ * it: crisp, one dark all over, nothing on the picture lying flat.
+ */
+export function lightPlain(panel: Panel, degrees: number): void {
+  if (typeof DEVKNOBS_TUNE === "undefined" || DEVKNOBS_TUNE) drew("layers", panel.why);
+  const look = plainLook(degrees);
+  shadeTo(panel.shade, shading(panel.toward, look.turned));
+  shadeTo(panel.flat, "");
+  shadeTo(panel.edge, "");
+  for (const picture of panel.pictures.slice(1)) blurTo(panel, picture, null);
+}
+
+/**
  * Does WebGL2 shade a glued screen itself: where it draws the page and
  * nothing lies on the stage over its canvas. The copy of the browser's bars
  * does till they are in the picture, and gradients shade it with the page
@@ -377,6 +394,7 @@ export function gluedOf(
     shot: null,
     widths: [],
     why: "",
+    wipe: true,
     flat,
     shade,
     edge,

@@ -33,6 +33,14 @@ export interface DevicePreset {
   /** How thick a foldable's half is open, as a share of the open body's length along the hinge. */
   thickness?: number;
   /**
+   * Does a foldable's half that turns run Apple's Wipe, as the iPhone Duo's
+   * does: its page a picture lying flat behind the glass, blurred and lit as
+   * the hinge has it. Where not, its page turns with it, crisp.
+   */
+  wipe?: boolean;
+  /** A foldable's frame, its metal's middle tone as red, green and blue, as in its maker's pictures: the side wall of the half that turns. */
+  metal?: readonly [number, number, number];
+  /**
    * A device that folds: the screen it shows in each posture, which takes the
    * place of the fields above where it has its own. Held upright folded, its
    * hinge is on its left (or bottom for a horizontal clamshell hinge).
@@ -99,6 +107,7 @@ export const DEVICES: readonly DevicePreset[] = [
     kind: "phone",
     // About 5 mm thick open, along a body about 160 mm long: a guess, as its fold is drawn from Apple's own frames.
     thickness: 5 / 160,
+    wipe: true,
     postures: {
       // Held across, its top goes to the right, the camera hole to the bottom
       // right, clear of Safari's top bar, as on the iOS 27.1 simulator.
@@ -286,6 +295,8 @@ export const DEVICES: readonly DevicePreset[] = [
     aliases: ["samsung"],
     // Taken as the Fold 7's: 4.2 mm thick open, 158.4 mm tall.
     thickness: 4.2 / 158.4,
+    // The frame's middle tone in its bezel images, a lighter graphite than the Fold 7's.
+    metal: [88, 89, 96],
     postures: {
       closed: { id: "galaxy-z-fold-8-closed", label: "Galaxy Z Fold 8 (closed)" },
       open: {
@@ -311,6 +322,8 @@ export const DEVICES: readonly DevicePreset[] = [
     aliases: ["samsung"],
     // 4.2 mm thick open, 158.4 mm tall.
     thickness: 4.2 / 158.4,
+    // The frame's middle tone in its bezel images: dark graphite.
+    metal: [70, 69, 76],
     postures: {
       closed: { id: "galaxy-z-fold-7-closed", label: "Galaxy Z Fold 7 (closed)" },
       open: {
@@ -335,6 +348,8 @@ export const DEVICES: readonly DevicePreset[] = [
     hinge: "horizontal",
     // 6.5 mm thick open, 75.2 mm wide, which is its length along the hinge.
     thickness: 6.5 / 75.2,
+    // The frame's middle tone in its bezel images.
+    metal: [96, 98, 102],
     postures: {
       closed: { id: "galaxy-z-flip-8-closed", label: "Galaxy Z Flip 8 (closed)" },
       open: {

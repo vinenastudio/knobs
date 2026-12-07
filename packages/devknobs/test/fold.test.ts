@@ -430,6 +430,19 @@ describe("foldFrame", () => {
     expect(foldFrame(thin, 0.5 + 1e-4).inner).not.toBeNull();
   });
 
+  test("on a fold whose faces turn on their own planes, shows the inside up to a right angle and the outside from where it faces the viewer", () => {
+    const faces = foldLayout(closed, open, true, undefined, true);
+    const at = (angle: number) => foldFrame(faces, 1 - angle / 180);
+    expect(at(89.9).inner).not.toBeNull();
+    expect(at(90).inner).toBeNull();
+    const edge = faceEdge(faces);
+    expect(at(180 - edge - 0.01).outer).toBeNull();
+    expect(at(180 - edge).outer).not.toBeNull();
+    expect(at(180).outer).not.toBeNull();
+    // The inside sits on the screen plane: no lift and no sink.
+    expect(at(45).inner).toMatch(/ translateZ\(-?0px\) rotateY\(45deg\) translateZ\(0px\)$/);
+  });
+
   test("moves from where it is drawn shut to where open as it opens", () => {
     const half = foldFrame(layout, 0.5).place;
     expect(half.x).toBeCloseTo((layout.folded.x + layout.unfolded.x) / 2);

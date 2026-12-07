@@ -515,6 +515,11 @@ describe("a Duo folding in its frames", () => {
     expect(bodyEnd - darkEnd).toBeCloseTo(2, 1);
     play(48);
     expect(placed()).toHaveLength(7);
+    // The Duo's copies turn as they always have: about the middle of the half, neither stretched nor cut to an outline.
+    const turning = placed().filter((node) => style(node, "transform").startsWith("perspective("));
+    expect(turning.length).toBeGreaterThan(0);
+    for (const node of turning) expect(style(node, "transform")).toMatch(/^perspective\(\S+\) translateZ\(-[\d.]+px\) rotate[XY]\(-?[\d.]+deg\) translateZ\([\d.]+px\)$/);
+    expect(style(body, "clipPath")).toStartWith("inset(");
     await decodeNow();
     // Never all of them: those round the hinge, ahead of it toward open, and the half that stays.
     expect(live().length).toBeGreaterThan(SHOTS_AROUND);
@@ -1368,6 +1373,66 @@ describe("a fold the knobs start, waiting for the pictures of the page", () => {
     await run(20);
     expect(drawn).toHaveLength(before);
     expect(moved()).toBe(false);
+  });
+});
+
+describe("a foldable with no Wipe, turning copies of its bezels", () => {
+  const FLIP = { ...BASE, device: "galaxy-z-flip-8" } as const;
+  const FLIP_SHUT: ViewportValue = { ...FLIP, posture: "closed", orientation: "portrait", width: 422, height: 466 };
+  const FLIP_OPEN: ViewportValue = { ...FLIP, posture: "open", orientation: "portrait", width: 412, height: 960 };
+  const scene = (): FoldScene => ({
+    ...sceneOf(),
+    body: (value) => bezelMock(value.posture === "open" ? "galaxy-z-flip-8-open" : "galaxy-z-flip-8-closed", value.orientation),
+  });
+
+  test("turns each screen inside its body, under the body's drawing, so its cameras and opening stay over the page all the way", () => {
+    fold(FLIP_SHUT, FLIP_OPEN, scene());
+    play(200);
+    // Each side's body, holding its screen, window and shade, then the side wall: nothing turns on its own.
+    const [inner, outer, walls] = placed();
+    expect(placed()).toHaveLength(3);
+    expect(walls?.children.length).toBeGreaterThan(0);
+    for (const body of [inner, outer]) {
+      expect(body?.children).toHaveLength(4);
+      // The screen's dark, the window with the page in it, the shade, and the drawing, cameras and all, last, over them.
+      const [, window, veil, drawing] = body?.children ?? [];
+      expect(window?.children.length).toBe(3);
+      expect(veil?.className).toBe("face");
+      expect(drawing?.className).not.toBe("face");
+      expect(drawing?.children.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("turns the inside on its screen plane, stretched and cut to the slab, hands over to the cover past a right angle, and never dims the page", () => {
+    const seen: { degrees: number; inner: string[]; outer: string[]; dimmed: boolean }[] = [];
+    let open = 0;
+    const unwatch = watchHinge((at) => {
+      open = at;
+    });
+    fold(FLIP_SHUT, FLIP_OPEN, scene());
+    const look = (node: FakeNode | undefined) => [style(node, "visibility"), style(node, "transform"), style(node, "clipPath")];
+    play(FOLD_TIME + 100, () => {
+      const [inner, outer] = placed();
+      seen.push({ degrees: 180 * (1 - open), inner: look(inner), outer: look(outer), dimmed: !cover.hidden || style(cover, "background") !== "" });
+    });
+    unwatch();
+    const below = seen.filter((frame) => frame.degrees > 5 && frame.degrees < 85);
+    const past = seen.filter((frame) => frame.degrees > 91 && frame.degrees < 175);
+    expect(below.length).toBeGreaterThan(0);
+    expect(past.length).toBeGreaterThan(0);
+    for (const { inner } of below) {
+      const [visibility, transform, clip] = inner;
+      expect(visibility).toBe("");
+      // The inside face sits on the hinge's screen plane: no lift, no sink, then stretched to the slab's outline.
+      expect(transform).toMatch(/^perspective\(\S+\) translateZ\(-?0px\) rotate[XY]\(-?[\d.]+deg\) translateZ\(0px\) translate\(\S+px, \S+px\) scale\(\S+, \S+\)$/);
+      expect(clip.startsWith("polygon(")).toBe(true);
+    }
+    for (const { inner, outer } of past) {
+      expect(inner[0]).toBe("hidden");
+      expect(outer[0]).toBe("");
+      expect(outer[2].startsWith("polygon(")).toBe(true);
+    }
+    expect(seen.some((frame) => frame.dimmed)).toBe(false);
   });
 });
 

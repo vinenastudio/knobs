@@ -281,7 +281,7 @@ export const BEZELS: Record<string, { portrait: Bezel; landscape?: Bezel }> = {
       opening: [58.55, 50.5, 843.76, 1333],
       body: [12, 12, 943, 1421],
       cutout: [458.31, 74.9, 42.24, 40.8],
-      radius: 10,
+      radius: 9.6,
     },
   },
   "galaxy-z-fold-8-open": {
@@ -291,7 +291,7 @@ export const BEZELS: Record<string, { portrait: Bezel; landscape?: Bezel }> = {
       opening: [39.5, 41.12, 932, 1247.76],
       body: [12, 12, 1000, 1316],
       cutout: [57.9, 324.48, 29.8, 28.94],
-      radius: 6,
+      radius: 6.5,
     },
   },
   "galaxy-z-fold-7-closed": {
@@ -301,7 +301,7 @@ export const BEZELS: Record<string, { portrait: Bezel; landscape?: Bezel }> = {
       opening: [45, 38.04, 485, 1130.1],
       body: [12, 12, 559, 1194],
       cutout: [274, 52.05, 27, 27.03],
-      radius: [8, 14, 14, 8],
+      radius: [7.7, 4.8, 4.8, 7.7],
     },
   },
   "galaxy-z-fold-7-open": {
@@ -311,7 +311,7 @@ export const BEZELS: Record<string, { portrait: Bezel; landscape?: Bezel }> = {
       opening: [39, 41.04, 1013, 1124.14],
       body: [12, 12, 1083, 1193],
       cutout: [787, 50.05, 35, 36.04],
-      radius: 14,
+      radius: [4.9, 4.9, 5.6, 6.9],
     },
   },
   "galaxy-z-flip-8-closed": {
@@ -320,7 +320,7 @@ export const BEZELS: Record<string, { portrait: Bezel; landscape?: Bezel }> = {
       size: [985, 1110],
       opening: [44.5, 83.63, 887, 979.48],
       body: [12, 12, 973, 1098],
-      radius: [8, 8, 35, 35],
+      radius: [7.7, 7.7, 34.8, 34.8],
     },
   },
   "galaxy-z-flip-8-open": {
@@ -330,7 +330,7 @@ export const BEZELS: Record<string, { portrait: Bezel; landscape?: Bezel }> = {
       opening: [40.5, 41.93, 610, 1421.36],
       body: [12, 12, 682, 1492],
       cutout: [329.6, 60.25, 31.5, 32.3],
-      radius: [26, 26, 25, 25],
+      radius: [26.5, 26.5, 24.7, 24.7],
     },
   },
 };

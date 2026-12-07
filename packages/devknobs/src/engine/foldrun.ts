@@ -24,16 +24,36 @@ import {
   seenAt,
   seenShare,
   SHOTS_FADE,
+  type Stretch,
+  stretchCss,
+  UNSTRETCHED,
   shotsDrift,
 } from "./fold";
 import { flipFace, flipPicture, flipRect, type Room } from "./foldflip";
 import { BLEED, pick, pose, type Shots, shotsOf } from "./foldframes";
-import { matrix3d, outlineOf, outlineWithin, slabWalls, type Wall, wallLight, wallMatrix } from "./foldslab";
+import {
+  ANTENNA,
+  lipped,
+  matrix3d,
+  type Outline,
+  outlineClip,
+  outlineOf,
+  outlineWithin,
+  type Slab,
+  slabAt,
+  slabWalls,
+  type Wall,
+  WALL_OVERLAP,
+  wallLight,
+  wallMatrix,
+  wallShine,
+} from "./foldslab";
 import {
   type Face,
   div,
   fill,
   light,
+  lightPlain,
   paintDrawn,
   paintGlued,
   paintLeaf,
@@ -127,18 +147,40 @@ interface Leaf extends Panel {
   pivot: Point;
 }
 
-/** A piece of the side wall of the half that turns, and where it lies on the solid. */
+/** A piece of the side wall of the half that turns: its box, as big as it is drawn, its metal, and the glint last drawn over it. */
 interface Piece {
   node: HTMLElement;
+  box: { width: number; height: number };
+  metal: string;
+  glint: string;
+  /** Where it lies on the solid as laid out: where the Duo's stays. */
   wall: Wall;
 }
 
-/** The half that turns as the copies of its two sides, and the side wall between them, under both. */
+/** How far past a body's straight sides and free edge its cut goes, in css px, for its buttons, which stand out of it no more. */
+const BUTTON_ROOM = 6;
+
+/** The outlines of the half that turns' two faces: the open screen's half, `inner`, and the folded body, `outer`. */
+interface Outlines {
+  inner: Outline;
+  outer: Outline;
+}
+
+/** The half that turns as the copies of its two sides, and the side wall between them, under both, round the faces' outlines. */
 interface Copies {
   inner: Leaf;
   outer: Leaf;
   walls: HTMLElement;
   pieces: Piece[];
+  outlines: Outlines;
+  /** Does it run Apple's Wipe, as the iPhone Duo does, or turn its page with it, crisp? */
+  wipe: boolean;
+}
+
+/** What a foldable's device says of how its half that turns looks: does it run Apple's Wipe, and its frame's metal. */
+interface Finish {
+  wipe: boolean;
+  metal: readonly [number, number, number];
 }
 
 /**
@@ -175,6 +217,8 @@ interface Going {
   pictures: Pictures;
   duo: boolean;
   waiting: boolean;
+  /** How its device says the half that turns looks. */
+  finish: Finish;
   /** How far open the fold is drawn: between the hinge's last step and its next, by the time between. */
   open: number;
   target: number;
@@ -303,7 +347,7 @@ function sideOf(scene: FoldScene, value: ViewportValue, screen: Rect): Face {
  * the browser's `bars` over them, the dark over the picture, then over the
  * window, turned with the body, the dark of the turned screen.
  */
-function leafOf(side: Face, picture: Picture, turning: Turning, across: boolean): Leaf {
+function leafOf(side: Face, picture: Picture, turning: Turning, across: boolean, wipe: boolean): Leaf {
   const { body, size, href } = side;
   const node = div("face");
   node.style.width = `${body?.width ?? size.width}px`;
@@ -314,12 +358,10 @@ function leafOf(side: Face, picture: Picture, turning: Turning, across: boolean)
   screen.style.background = "#000";
   screen.style.borderRadius = round(radii);
   if (href) screen.style.boxShadow = `0 0 0 ${UNDER}px #000`;
-  node.append(screen);
-  if (body) {
-    const drawing = drawMock(body, size, href);
+  const drawing = body ? drawMock(body, size, href) : null;
+  if (drawing) {
     drawing.style.width = "100%";
     drawing.style.height = "100%";
-    node.append(drawing);
   }
   const opening = placeAt(div(""), rect);
   const dark = div("");
@@ -346,6 +388,8 @@ function leafOf(side: Face, picture: Picture, turning: Turning, across: boolean)
   const freeEdge = placeAt(div(""), rect);
   freeEdge.style.borderRadius = round(turning.radii);
   veil.append(shade, freeEdge);
+  // With no Wipe the page turns with the body, inside it, under its drawing, so the cameras and the rim of the opening stay over the screen all the way.
+  node.append(screen, ...(wipe ? [] : [opening, veil]), ...(drawing ? [drawing] : []));
   const leaf: Leaf = {
     pane: turning.pane,
     node,
@@ -357,6 +401,7 @@ function leafOf(side: Face, picture: Picture, turning: Turning, across: boolean)
     shot: null,
     widths: [],
     why: "",
+    wipe,
     rim,
     flat,
     veil,
@@ -384,51 +429,94 @@ function shellOf(side: Face): { rect: Rect; radii: Corners } {
   return body ? { rect: body.body, radii: corners(body.bodyRadius) } : screenOf(side);
 }
 
+/** The outlines of the two faces of the half that turns, each in its own css px from the point it turns about. */
+function outlinesOf(layout: FoldLayout, open: Face, closed: Face): Outlines {
+  const { across, pivots } = layout;
+  const inside = shellOf(open);
+  const outside = shellOf(closed);
+  return {
+    inner: outlineOf(inside.rect, inside.radii, pivots.inner, across, "inner"),
+    outer: outlineOf(outside.rect, outside.radii, pivots.outer, across, "outer"),
+  };
+}
+
+/** A frame's metal where a device does not say: graphite. */
+const METAL: readonly [number, number, number] = [72, 72, 78];
+
 /**
- * The side's metal, across the wall from the open face to the folded one: a
- * thin bright chamfer at each rim and satin between, graphite as the frame
- * in Samsung's pictures of its foldables. The light on it comes on top.
+ * The frame's metal across the wall, `height` css px, from the open face's
+ * rim to the folded face's, in the device's `tone`: at each rim a bright
+ * chamfer where the glass meets the frame, a dark line under it, then
+ * brushed aluminum, a little lighter toward the middle, with fine lines
+ * along the frame. An antenna's break, `antenna`, is a matte line across
+ * it. The lamp's glint goes over it, and its light on top, each frame.
  */
-function metalOf(height: number): string {
-  const rim = (at: number) => `${Math.round(Math.min(at, height / 2) * 100) / 100}px`;
-  const back = (at: number) => `calc(100% - ${rim(at)})`;
-  return `linear-gradient(to bottom, #7a7a82 0, #4c4c53 ${rim(0.8)}, #2c2d31 ${rim(2.2)}, #36373c 40%, #303136 62%, #2c2d31 ${back(2.2)}, #4c4c53 ${back(0.8)}, #7a7a82 100%)`;
+function metalOf(height: number, tone: readonly [number, number, number], antenna: boolean): string {
+  const px = (at: number) => `${Math.round(Math.min(at, height / 2) * 100) / 100}px`;
+  const back = (at: number) => `calc(100% - ${px(at)})`;
+  const shade = (by: number) => `rgb(${tone.map((value) => Math.round(Math.min(255, value * by))).join(", ")})`;
+  const across = `linear-gradient(to bottom, ${shade(1.9)} 0, ${shade(1.25)} ${px(0.5)}, ${shade(0.5)} ${px(1.1)}, ${shade(1.05)} ${px(2)}, ${shade(0.92)} 24%, ${shade(1.12)} 44%, ${shade(1.02)} 58%, ${shade(0.86)} 78%, ${shade(1.05)} ${back(2)}, ${shade(0.5)} ${back(1.1)}, ${shade(1.25)} ${back(0.5)}, ${shade(1.9)} 100%)`;
+  const brushed = "repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 0, rgba(255, 255, 255, 0.04) 0.5px, rgba(0, 0, 0, 0.05) 0.5px, rgba(0, 0, 0, 0.05) 1.25px)";
+  const layers = [brushed, across];
+  if (antenna) {
+    const matte = `rgba(${tone.map((value) => Math.round(value * 0.55)).join(", ")}, 0.92)`;
+    layers.unshift(`linear-gradient(to right, transparent calc(50% - 0.8px), ${matte} calc(50% - 0.8px), ${matte} calc(50% + 0.8px), transparent calc(50% + 0.8px))`);
+  }
+  return layers.join(", ");
+}
+
+/** The lamp's glint across a piece of wall, `shine` as `wallShine` has it, as a background over its metal, or none where it is too faint to see. */
+function glintOf(shine: { at: number; strength: number }): string | null {
+  if (shine.strength < 0.01) return null;
+  const at = shine.at * 100;
+  const spread = 16;
+  const stop = (value: number) => `${Math.round(value * 100) / 100}%`;
+  const bright = Math.round(shine.strength * 0.6 * 1000) / 1000;
+  return `linear-gradient(to bottom, rgba(255, 255, 255, 0) ${stop(at - spread)}, rgba(255, 255, 255, ${bright}) ${stop(at)}, rgba(255, 255, 255, 0) ${stop(at + spread)})`;
 }
 
 /**
  * The side wall of the half that turns, as the pieces `slabWalls` lays out
- * straight across the thickness, round the outline inside both the open
- * body's half and the folded body, so it never reaches past either face: each
- * a box whose front alone shows, so only the side that faces the viewer is drawn.
+ * straight across the thickness round the faces' outlines: each a box whose
+ * front alone shows, so only the side that faces the viewer is drawn. They
+ * are laid out once; each frame only their transforms, light and glint
+ * change, as `raise` sets them.
  */
-function wallsOf(layout: FoldLayout, open: Face, closed: Face): { walls: HTMLElement; pieces: Piece[] } {
-  const { across, pivots, thickness } = layout;
-  const inside = shellOf(open);
-  const outside = shellOf(closed);
-  const both = outlineWithin(
-    outlineOf(inside.rect, inside.radii, pivots.inner, across, "inner"),
-    outlineOf(outside.rect, outside.radii, pivots.outer, across, "outer"),
-  );
+function wallsOf(layout: FoldLayout, outlines: Outlines, finish: Finish): { walls: HTMLElement; pieces: Piece[] } {
+  const { across, thickness } = layout;
   const walls = div("");
   walls.style.position = "absolute";
   walls.style.left = "0";
   walls.style.top = "0";
   // Under the copies of both faces, so the rim of each lies over the wall where they meet.
   walls.style.zIndex = "-1";
-  const pieces = slabWalls(both, both, thickness, across).map((wall) => {
+  // The Duo's wall stays round the outline inside both its faces, its metal plain satin, as Apple's case is drawn.
+  const duo = finish.wipe ? outlineWithin(outlines.inner, outlines.outer) : null;
+  const { outline } = duo ? { outline: duo } : slabAt(outlines.inner, outlines.outer, 90);
+  const laid = slabWalls(outline, outline, thickness, across).filter((wall) => !duo || wall.width - 2 * WALL_OVERLAP >= 1e-6);
+  const pieces = laid.map((wall, index) => {
     const node = div("");
     node.style.position = "absolute";
     node.style.left = "0";
     node.style.top = "0";
-    node.style.width = `${wall.width}px`;
-    node.style.height = `${wall.height}px`;
+    const box = duo ? { width: wall.width, height: wall.height } : { width: Math.max(1, wall.width), height: Math.max(1, wall.height) };
+    node.style.width = `${box.width}px`;
+    node.style.height = `${box.height}px`;
     node.style.transformOrigin = "0 0";
     node.style.backfaceVisibility = "hidden";
-    node.style.background = metalOf(wall.height);
+    const metal = duo ? satinOf(box.height) : metalOf(box.height, finish.metal, ANTENNA.includes(index));
+    node.style.background = metal;
     walls.append(node);
-    return { node, wall };
+    return { node, box, metal, glint: "", wall };
   });
   return { walls, pieces };
+}
+
+/** The Duo's side, across the wall from the open face to the folded one: a thin bright chamfer at each rim and satin between, graphite. The light on it comes on top. */
+function satinOf(height: number): string {
+  const rim = (at: number) => `${Math.round(Math.min(at, height / 2) * 100) / 100}px`;
+  const back = (at: number) => `calc(100% - ${rim(at)})`;
+  return `linear-gradient(to bottom, #7a7a82 0, #4c4c53 ${rim(0.8)}, #2c2d31 ${rim(2.2)}, #36373c 40%, #303136 62%, #2c2d31 ${back(2.2)}, #4c4c53 ${back(0.8)}, #7a7a82 100%)`;
 }
 
 /**
@@ -436,30 +524,40 @@ function wallsOf(layout: FoldLayout, open: Face, closed: Face): { walls: HTMLEle
  * `inner`, and its outside, the folded body, `outer`, each with the window its
  * screen is, and the side wall between them. The inside's body goes a px past
  * the hinge and its window does not, so its screen's dark stops a px short of
- * the hinge: none of it shows past the window, as a line down the hinge.
+ * the hinge: none of it shows past the window, as a line down the hinge. Each
+ * body is cut to its outline, its buttons left out, so it ends where the wall
+ * does. Where the page turns with the half, not `finish.wipe`, each window
+ * turns with its body about the same point.
  */
-function copiesOf(layout: FoldLayout, open: Face, closed: Face, pictures: Pictures): Copies {
+function copiesOf(layout: FoldLayout, open: Face, closed: Face, pictures: Pictures, finish: Finish): Copies {
+  const { across, pivots } = layout;
   const sides = turningOf(layout, open, closed);
-  const inner = leafOf(open, pictures.open, sides.inner, layout.across);
-  const outer = leafOf(closed, pictures.closed, sides.outer, layout.across);
-  const { walls, pieces } = wallsOf(layout, open, closed);
-  for (const node of [inner.node, inner.veil]) {
-    node.style.clipPath = layout.clip;
-    node.style.transformOrigin = layout.origins.inner;
-  }
-  for (const node of [outer.node, outer.window, outer.veil]) {
+  const inner = leafOf(open, pictures.open, sides.inner, across, finish.wipe);
+  const outer = leafOf(closed, pictures.closed, sides.outer, across, finish.wipe);
+  const outlines = outlinesOf(layout, open, closed);
+  const { walls, pieces } = wallsOf(layout, outlines, finish);
+  // The Duo's copies stand in for its frames, cut at the hinge only, as Apple's case is drawn; the others are cut to the solid's outline as they turn.
+  inner.node.style.clipPath = finish.wipe ? layout.clip : outlineClip(outlines.inner, pivots.inner, across, "inner", 1, undefined, BUTTON_ROOM);
+  inner.veil.style.clipPath = layout.clip;
+  for (const node of [inner.node, inner.veil]) node.style.transformOrigin = layout.origins.inner;
+  if (!finish.wipe) outer.node.style.clipPath = outlineClip(outlines.outer, pivots.outer, across, "outer", 1, undefined, BUTTON_ROOM);
+  // With no Wipe each window and veil lie inside their body, where it is, and turn with it.
+  for (const node of finish.wipe ? [outer.node, outer.window, outer.veil] : [outer.node]) {
     node.style.left = `${layout.shut.x + (node === outer.window ? sides.outer.rect.x : 0)}px`;
     node.style.top = `${layout.shut.y + (node === outer.window ? sides.outer.rect.y : 0)}px`;
   }
   outer.node.style.transformOrigin = layout.origins.outer;
   outer.veil.style.transformOrigin = layout.origins.outer;
+  if (!finish.wipe) {
+    for (const leaf of [inner, outer]) leaf.window.style.clipPath = `path("${roundedPath({ ...leaf.rect, x: 0, y: 0 }, leaf.radii, (point) => point)}")`;
+  }
   const { rect: whole } = screenOf(open);
   const far = 1e5;
   const short = (value: number) => Math.round((value + 1) * 100) / 100;
   inner.screen.style.clipPath = layout.across
     ? `inset(${-far}px ${short(whole.x + whole.width - layout.hinge)}px ${-far}px ${-far}px)`
     : `inset(${short(layout.hinge - whole.y)}px ${-far}px ${-far}px ${-far}px)`;
-  return { inner, outer, walls, pieces };
+  return { inner, outer, walls, pieces, outlines, wipe: finish.wipe };
 }
 
 /**
@@ -474,6 +572,7 @@ function build(
   pictures: Pictures,
   found: FoldPictures | null,
   flip: Room | null,
+  finish: Finish,
 ): Layer {
   const layer = div("fold");
   // Turned back about the letterbox's middle.
@@ -485,9 +584,10 @@ function build(
     place.append(shots.model);
     turning = shots;
   } else {
-    const copies = copiesOf(layout, open, closed, pictures);
+    const copies = copiesOf(layout, open, closed, pictures, finish);
     const { inner, outer, walls } = copies;
-    place.append(inner.node, inner.window, inner.veil, outer.node, outer.window, outer.veil, walls);
+    if (copies.wipe) place.append(inner.node, inner.window, inner.veil, outer.node, outer.window, outer.veil, walls);
+    else place.append(inner.node, outer.node, walls);
     turning = copies;
   }
   layer.append(place);
@@ -580,29 +680,46 @@ function sync(going: Going, open: number): void {
 /**
  * Show a copy of a side of the half that turns as it stands, turned with
  * `transform` as `frame` has it, lit and blurred as the hinge `open` of the
- * way open has it, its screen `shown` of the way over the frame's own.
+ * way open has it, its screen `shown` of the way over the frame's own. With
+ * no Wipe its page turns with it, crisp, and it is stretched onto the
+ * solid's outline and cut to it as `fit` has it; the Duo's is neither.
  */
-function stand(leaf: Leaf, layout: FoldLayout, frame: FoldFrame, transform: string | null, open: number, shown: number): void {
+function stand(
+  leaf: Leaf,
+  layout: FoldLayout,
+  frame: FoldFrame,
+  transform: string | null,
+  open: number,
+  shown: number,
+  fit: { stretch: Stretch; cut: string } | null,
+): void {
   const parts = [leaf.node, leaf.window, leaf.veil];
   for (const part of parts) part.style.visibility = transform ? "" : "hidden";
   if (!transform) return;
-  leaf.node.style.transform = transform;
-  leaf.veil.style.transform = transform;
-  // The window shows the flat picture only where the turned screen is seen, its corners as round.
+  if (fit) leaf.node.style.clipPath = fit.cut;
   const { rect, pivot } = leaf;
-  const { across, depth, thickness } = layout;
-  const path = roundedPath(rect, leaf.radii, (point) => {
-    const seen = seenAt(point, pivot, frame.degrees, across, depth, thickness);
-    return { x: seen.x - rect.x, y: seen.y - rect.y };
-  });
-  leaf.window.style.clipPath = `path("${path}")`;
-  leaf.rim.style.opacity = String(frame.lift);
+  const { across, depth, thickness, onFace } = layout;
+  // Its window and veil are inside the body with no Wipe, so they turn with it.
+  leaf.node.style.transform = fit ? `${transform} ${stretchCss(fit.stretch, across)}` : transform;
+  if (leaf.wipe) leaf.veil.style.transform = transform;
   // Its dark, magenta where a hand looks for what draws a line.
   const back = typeof DEVKNOBS_TUNE === "undefined" || DEVKNOBS_TUNE ? backColor() : "#000";
   leaf.screen.style.background = back;
   leaf.dark.style.background = back;
-  // Its free edge's dark turns with it, but its blur is of the picture lying flat, as far out as it is seen.
-  light(leaf, open, 1, seenShare(rect, pivot, frame.degrees, across, depth, thickness));
+  if (!leaf.wipe) {
+    leaf.rim.style.opacity = "0";
+    lightPlain(leaf, frame.degrees);
+  } else {
+    // The window shows the flat picture only where the turned screen is seen, its corners as round.
+    const path = roundedPath(rect, leaf.radii, (point) => {
+      const seen = seenAt(point, pivot, frame.degrees, across, depth, thickness, UNSTRETCHED, onFace);
+      return { x: seen.x - rect.x, y: seen.y - rect.y };
+    });
+    leaf.window.style.clipPath = `path("${path}")`;
+    leaf.rim.style.opacity = String(frame.lift);
+    // Its free edge's dark turns with it, but its blur is of the picture lying flat, as far out as it is seen.
+    light(leaf, open, 1, seenShare(rect, pivot, frame.degrees, across, depth, thickness, UNSTRETCHED, onFace));
+  }
   // Its body stays whole, so nothing behind the device shows through it.
   const fade = shown < 1 ? String(shown) : "";
   leaf.screen.style.opacity = fade;
@@ -612,18 +729,31 @@ function stand(leaf: Leaf, layout: FoldLayout, frame: FoldFrame, transform: stri
 
 /**
  * Turn the side wall of the half that turns with the hinge `open` of the way
- * open, as its faces turn, each piece lit as it faces now, laid out turned
- * half round where `over`. None of it shows lying flat, open or shut.
+ * open, as its faces turn, round the solid's outline `slab` has then, which
+ * both faces are stretched and cut to, so all three meet on it exactly: each
+ * piece lit as it faces now, its glint rolled across it, laid out turned half
+ * round where `over`. The Duo's, with no `slab`, stays as laid out, lit and
+ * with no glint. None of it shows lying flat, open or shut.
  */
-function raise(copies: Copies, layout: FoldLayout, open: number, over: boolean): void {
+function raise(copies: Copies, layout: FoldLayout, open: number, over: boolean, slab: Slab | null): void {
   const flat = open <= 0 || open >= 1;
   copies.walls.style.visibility = flat ? "hidden" : "";
   if (flat) return;
   const degrees = 180 * (1 - open);
-  for (const { node, wall } of copies.pieces) {
-    node.style.transform = matrix3d(wallMatrix(layout, wall, degrees));
+  const laid = slab ? slabWalls(slab.outline, slab.outline, layout.thickness, layout.across) : copies.pieces.map((piece) => piece.wall);
+  copies.pieces.forEach((piece, index) => {
+    const wall = laid[index];
+    if (!wall) return;
+    const { node } = piece;
+    // Ours reach a px under each face, so no hairline shows where a face meets it; the Duo's stay as they were.
+    node.style.transform = matrix3d(wallMatrix(layout, slab ? lipped(wall, 1, degrees < 90 ? "inner" : "outer") : wall, degrees, piece.box));
     node.style.filter = `brightness(${wallLight(layout, wall, degrees, over)})`;
-  }
+    if (!slab) return;
+    const glint = glintOf(wallShine(layout, wall, degrees, over)) ?? "";
+    if (glint === piece.glint) return;
+    piece.glint = glint;
+    node.style.background = glint ? `${glint}, ${piece.metal}` : piece.metal;
+  });
 }
 
 /** Which way the hinge goes along the frames: toward shut, 1, toward open, -1, or neither, 0. */
@@ -640,7 +770,7 @@ function show(going: Going): void {
     going.waiting = false;
     const { open, closed } = going.faces;
     drop(going.parts);
-    going.parts = build(going.scene, going.layout, open, closed, going.pictures, found, going.flip);
+    going.parts = build(going.scene, going.layout, open, closed, going.pictures, found, going.flip, going.finish);
     going.drawn = "";
   }
   const { layout, parts } = going;
@@ -666,9 +796,15 @@ function show(going: Going): void {
   else {
     // Only the fold's frames have a screen WebGL2 draws: a copy's is always layers.
     turning.inner.why = turning.outer.why = going.waiting ? COPIES_WAIT : COPIES_ONLY;
-    raise(turning, layout, open, going.flip !== null);
-    stand(turning.inner, layout, frame, frame.inner, open, 1 - hand);
-    stand(turning.outer, layout, frame, frame.outer, open, 1 - hand);
+    const { inner, outer } = turning.outlines;
+    // The Duo's copies stand in for its frames as they were: neither stretched nor cut but at the hinge.
+    const slab = turning.wipe ? null : slabAt(inner, outer, 180 * (1 - open));
+    raise(turning, layout, open, going.flip !== null, slab);
+    // Each body is cut to the solid's outline as it is stretched, room left for its buttons.
+    const fit = (side: "inner" | "outer") =>
+      slab ? { stretch: slab[side], cut: outlineClip(slab.outline, layout.pivots[side], layout.across, side, 1, slab[side], BUTTON_ROOM) } : null;
+    stand(turning.inner, layout, frame, frame.inner, open, 1 - hand, fit("inner"));
+    stand(turning.outer, layout, frame, frame.outer, open, 1 - hand, fit("outer"));
   }
   // The frame's own device moves with the fold, its folded body onto where it lies shut, and under the frames with them.
   const opened = unit.posture === "open";
@@ -691,7 +827,8 @@ function show(going: Going): void {
   scene.unit.style.clipPath = opened && hand === 0 ? stillClip(going, shots, frame.inner !== null, own) : "";
   // The half that stays, but where a hand looks for what draws a line.
   scene.unit.style.visibility = (typeof DEVKNOBS_TUNE === "undefined" || DEVKNOBS_TUNE) && finds.stillOn < 0.5 ? "hidden" : "";
-  darken(scene.cover, screenDim(opened ? "inner" : "cover", open));
+  // Apple's Wipe dims the screen the frame draws as the hinge turns; a foldable with none stays as bright.
+  darken(scene.cover, going.finish.wipe ? screenDim(opened ? "inner" : "cover", open) : 0);
   for (const watcher of Array.from(hinges)) watcher(going.open, going.hand);
   if (typeof DEVKNOBS_TUNE === "undefined" || DEVKNOBS_TUNE) hingeMoved();
 }
@@ -964,7 +1101,10 @@ export function foldDevice(
   draw(from);
   const closed = opening ? now : next;
   const open = opening ? next : now;
-  const layout = foldLayout(closed, open, across, deviceOf(from.device)?.thickness);
+  const device = deviceOf(from.device);
+  // A foldable with no Wipe turns about its open screen's edge at the hinge, so its page meets the half that stays; the Duo, as its frames were rendered.
+  const layout = foldLayout(closed, open, across, device?.thickness, device?.wipe !== true);
+  const finish: Finish = { wipe: device?.wipe === true, metal: device?.metal ?? METAL };
   // The fold's frames are the Duo's, drawn to go with its bezels, which a body has once they have loaded.
   const duo = [open, closed].every((side) => side.body?.image?.file.startsWith("iphone-duo-"));
   const pictures = opening ? { open: after, closed: before } : { open: before, closed: after };
@@ -972,7 +1112,7 @@ export function foldDevice(
   const start = openOf(from.posture);
   const target = openOf((held ? from : value).posture);
   if (duo) decodeFoldShots(start, Math.sign(start - target));
-  const parts = build(scene, layout, open, closed, pictures, duo ? foldShots() : null, flip);
+  const parts = build(scene, layout, open, closed, pictures, duo ? foldShots() : null, flip, finish);
   const wait = held ? null : { since: null, painted: !before.painted && !after.painted };
   // Only told so: the fold goes at its next frame, if it still waits then.
   if (wait && !wait.painted) {
@@ -987,6 +1127,7 @@ export function foldDevice(
     pictures,
     duo,
     waiting: duo && !("model" in parts.turning),
+    finish,
     hinge: { position: start, velocity: 0 },
     open: start,
     target,
