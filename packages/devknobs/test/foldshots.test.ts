@@ -503,8 +503,8 @@ describe("a Duo folding in its frames", () => {
     await Bun.sleep(0);
     expect(foldShots()).toBeNull();
     fold(SHUT, OPEN, sceneOf());
-    // The copies: each side's body, window and shade, and nothing down the hinge.
-    expect(placed()).toHaveLength(6);
+    // The copies: each side's body, window and shade, plus the 3D metallic outer edge rail, and nothing down the hinge.
+    expect(placed()).toHaveLength(7);
     // The inside's body goes a px past the hinge, and its screen's dark stops a px short of it: none of it shows past the window.
     const [body] = placed();
     const screen = body?.children[0];
@@ -514,7 +514,7 @@ describe("a Duo folding in its frames", () => {
     expect(style(screen, "background")).toBe("#000");
     expect(bodyEnd - darkEnd).toBeCloseTo(2, 1);
     play(48);
-    expect(placed()).toHaveLength(6);
+    expect(placed()).toHaveLength(7);
     await decodeNow();
     // Never all of them: those round the hinge, ahead of it toward open, and the half that stays.
     expect(live().length).toBeGreaterThan(SHOTS_AROUND);
@@ -960,7 +960,7 @@ describe("a Duo folding in its frames", () => {
     expect(drawn).toHaveLength(before);
     // A new fold decodes them again, and turns the copies till they are in.
     fold(SHUT, OPEN, sceneOf());
-    expect(placed()).toHaveLength(6);
+    expect(placed()).toHaveLength(7);
     await Bun.sleep(0);
     play(32);
     expect(canvases()).toHaveLength(2);
@@ -1033,10 +1033,10 @@ describe("a Duo folding in its frames", () => {
     const opens: number[] = [];
     const unwatch = watchHinge((open) => opens.push(open));
     fold(SHUT, OPEN, sceneOf());
-    expect(placed()).toHaveLength(6);
+    expect(placed()).toHaveLength(7);
     // No decode comes in between these frames.
     play(48);
-    expect(placed()).toHaveLength(6);
+    expect(placed()).toHaveLength(7);
     expect(opens.length).toBeGreaterThan(1);
     expect(opens.every((open) => open === 0)).toBe(true);
     await Bun.sleep(0);
@@ -1905,7 +1905,7 @@ describe("a Duo whose frames do not decode", () => {
     // None decodes again: the next fold turns the copies all the way.
     const all = bitmaps.length;
     foldResting(OPEN, SHUT, sceneOf());
-    expect(placed()).toHaveLength(6);
+    expect(placed()).toHaveLength(7);
     await playing(2000, () => {
       expect(canvases()).toHaveLength(0);
     });
@@ -1928,7 +1928,7 @@ describe("a Duo whose frames do not decode", () => {
     const unwatch = watchHinge((open) => opens.push(open));
     // No page to wait for the pictures of.
     foldResting(SHUT, OPEN, sceneOf());
-    expect(placed()).toHaveLength(6);
+    expect(placed()).toHaveLength(7);
     // That frame draws it at rest still, and the next moves it.
     play(0);
     expect(opens.at(-1)).toBe(0);

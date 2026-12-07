@@ -10,8 +10,11 @@ import {
   brightness,
   darkAt,
   edgeLight,
+  edgeRange,
+  edgeThickness,
   flatMatrix,
   FOLD_WAIT,
+  foldEdge,
   foldFrame,
   foldLayout,
   type FoldSide,
@@ -413,6 +416,51 @@ describe("foldFrame", () => {
     const half = foldFrame(layout, 0.5).place;
     expect(half.x).toBeCloseTo((layout.folded.x + layout.unfolded.x) / 2);
     expect(half.scale).toBeCloseTo((layout.folded.scale + layout.unfolded.scale) / 2);
+  });
+});
+
+describe("foldEdge", () => {
+  const across = foldLayout(sides(true).closed, sides(true).open, true);
+  const along = foldLayout(sides(false).closed, sides(false).open, false);
+
+  test("scales rail thickness to the open body's shorter side with an 18 px floor", () => {
+    expect(edgeThickness(across)).toBe(Math.round(Math.min(across.open.width, across.open.height) * 0.035));
+    expect(edgeThickness({ ...across, open: { width: 320, height: 600 } })).toBe(18);
+  });
+
+  test("insets the rail from rounded outer corners of both open and closed bodies", () => {
+    const bare = edgeRange(across, [0, 0], [0, 0]);
+    expect(bare.start).toBeGreaterThanOrEqual(0);
+    expect(bare.start + bare.length).toBeLessThanOrEqual(across.open.height);
+
+    const rounded = edgeRange(across, [40, 40], [40, 40]);
+    expect(rounded.start).toBeGreaterThan(bare.start);
+    expect(rounded.length).toBeLessThan(bare.length);
+
+    const alongRounded = edgeRange(along, [45, 45], [50, 50]);
+    expect(alongRounded.start).toBeGreaterThan(25);
+    expect(alongRounded.start + alongRounded.length).toBeLessThan(along.open.width - 25);
+
+    // Degenerate tiny bodies fall back to the full span instead of negative length.
+    const tiny = edgeRange({ ...across, open: { width: 20, height: 20 }, shut: { x: 10, y: 0, width: 10, height: 20 } }, [50, 50], [50, 50]);
+    expect(tiny).toEqual({ start: 0, length: 20 });
+  });
+
+  test("hides at flat ends and stands full opacity perpendicular to the turning half", () => {
+    const thickness = edgeThickness(across);
+    expect(foldEdge(across, 0, thickness).opacity).toBe(0);
+    expect(foldEdge(across, 1, thickness).opacity).toBe(0);
+
+    const midAcross = foldEdge(across, 0.5, thickness);
+    expect(midAcross.opacity).toBe(1);
+    expect(midAcross.transform).toContain("rotateY(90deg)");
+    expect(midAcross.transform).toContain(`translateX(${Math.round((-thickness / 2) * 100) / 100}px)`);
+
+    const midAlong = foldEdge(along, 0.5, thickness);
+    expect(midAlong.opacity).toBe(1);
+    expect(midAlong.transform).toContain("rotateX(90deg)");
+    expect(midAlong.transform).toContain("rotateX(-90deg)");
+    expect(midAlong.transform).toContain(`translateY(${Math.round((-thickness / 2) * 100) / 100}px)`);
   });
 });
 

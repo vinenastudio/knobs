@@ -310,6 +310,62 @@ export function foldFrame(layout: FoldLayout, open: number): FoldFrame {
   };
 }
 
+/** The turning half's 3D metallic outer edge thickness in screen css px, proportional to the body. */
+export function edgeThickness(layout: FoldLayout): number {
+  return Math.max(18, Math.round(Math.min(layout.open.width, layout.open.height) * 0.035));
+}
+
+/** Share of each outer corner radius to inset the flat side rail so its ends stay flush inside curved bezels. */
+const EDGE_CORNER_INSET = 0.68;
+
+/**
+ * The span of the turning half's metallic outer edge rail along the hinge
+ * axis, inset from both ends by the open and closed bodies' outer corner radii
+ * so the flat rail never protrudes past rounded bezel corners.
+ */
+export function edgeRange(
+  layout: FoldLayout,
+  openCorners: readonly [number, number],
+  closedCorners: readonly [number, number],
+): { start: number; length: number } {
+  const full = layout.across ? layout.open.height : layout.open.width;
+  const shutFrom = layout.across ? layout.shut.y : layout.shut.x;
+  const shutTo = shutFrom + (layout.across ? layout.shut.height : layout.shut.width);
+  const start = Math.max(
+    0,
+    Math.round(Math.max(openCorners[0] * EDGE_CORNER_INSET, shutFrom + closedCorners[0] * EDGE_CORNER_INSET)),
+  );
+  const end = Math.min(
+    full,
+    Math.round(Math.min(full - openCorners[1] * EDGE_CORNER_INSET, shutTo - closedCorners[1] * EDGE_CORNER_INSET)),
+  );
+  return end > start ? { start, length: end - start } : { start: 0, length: full };
+}
+
+/** The 3D transform and opacity of the turning half's metallic outer side rail at `open`. */
+export function foldEdge(
+  layout: FoldLayout,
+  open: number,
+  thickness: number,
+): { transform: string; opacity: number } {
+  const angle = 180 * (1 - open);
+  const lift = Math.sin((angle * Math.PI) / 180);
+  const shift = -thickness * (1 - open);
+  const view = `perspective(${num(layout.depth)}px)`;
+  if (layout.across) {
+    const span = lerp(layout.shut.width, layout.hinge, open);
+    return {
+      transform: `${view} rotateY(${num(angle)}deg) translateX(${num(-span)}px) rotateY(90deg) translateX(${num(shift)}px)`,
+      opacity: num(Math.min(1, lift * 12)),
+    };
+  }
+  const span = lerp(layout.shut.height, layout.open.height - layout.hinge, open);
+  return {
+    transform: `${view} rotateX(${num(angle)}deg) translateY(${num(span)}px) rotateX(-90deg) translateY(${num(shift)}px)`,
+    opacity: num(Math.min(1, lift * 12)),
+  };
+}
+
 /**
  * Where a point of the turning half, in its own css px, is seen with it
  * turned `degrees` about `pivot` as `foldFrame` turns it: about the hinge
