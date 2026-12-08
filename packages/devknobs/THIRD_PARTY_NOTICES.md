@@ -1,6 +1,6 @@
 # third party notices
 
-knobs ships, or adapts code from, the projects below. each is under the MIT license, or lucide under the ISC license, or devtools-frontend under the BSD 3-Clause license, reproduced here, or Simple Icons under CC0 1.0. the bezel images at the end are not: Apple's are under Apple's terms, and Google's Pixel frames under the Apache License 2.0.
+knobs ships, or adapts code from, the projects below. each is under the MIT license, or lucide under the ISC license, or devtools-frontend under the BSD 3-Clause license (its LICENSE and the license block of the CSSMetadata.ts copied from), reproduced here, or Simple Icons under CC0 1.0. the bezel images at the end are not: Apple's are under Apple's terms, and Google's Pixel frames under the Apache License 2.0.
 
 ## bippy
 
@@ -148,10 +148,12 @@ THE SOFTWARE.
 
 ## ChromeDevTools/devtools-frontend
 
-https://github.com/ChromeDevTools/devtools-frontend. `src/ui/cssdefaults.ts` copies, as data, `valuePresets` and `extraPropertyValues` from its `front_end/core/sdk/CSSMetadata.ts` at commit bd4785042b566add78ca93b9c70751d692235d18. `src/ui/cssauto.ts` adapts how its styles pane reads the pipes of a preset for what is selected once it goes in, and how its text prompt's keys take, mark and close a suggestion.
+https://github.com/ChromeDevTools/devtools-frontend. `src/ui/cssdefaults.ts` copies, as data, `valuePresets` and `extraPropertyValues` from its `front_end/core/sdk/CSSMetadata.ts` at commit bd4785042b566add78ca93b9c70751d692235d18. `src/ui/cssauto.ts` copies no code from it: it follows the behavior of DevTools' TextPrompt and StylesSidebarPane, how a preset's pipes mark what is selected once it goes in, and how keys take, mark and close a suggestion.
+
+The LICENSE at that commit:
 
 ```
-Copyright The Chromium Authors
+Copyright 2014 The Chromium Authors
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -163,7 +165,45 @@ notice, this list of conditions and the following disclaimer.
 copyright notice, this list of conditions and the following disclaimer
 in the documentation and/or other materials provided with the
 distribution.
-   * Neither the name of Google LLC nor the names of its
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+The header of `front_end/core/sdk/CSSMetadata.ts` at that commit:
+
+```
+Copyright 2021 The Chromium Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+
+Copyright (C) 2010 Nikita Vasilyev. All rights reserved.
+Copyright (C) 2010 Joseph Pecoraro. All rights reserved.
+Copyright (C) 2010 Google Inc. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the #name of Google Inc. nor the names of its
 contributors may be used to endorse or promote products derived from
 this software without specific prior written permission.
 

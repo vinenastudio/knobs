@@ -399,7 +399,9 @@ describe("the styles view of an element", () => {
     expect(node.find("css-selector")[0]?.textContent).toBe(".primary, .ghost, button");
     expect(node.find("css-part").map((part) => [part.textContent, part.classList.contains("off")])).toEqual([
       [".primary", false],
+      [", ", false],
       [".ghost", true],
+      [", ", false],
       ["button", false],
     ]);
   });
@@ -1289,7 +1291,7 @@ describe("editing", () => {
       expect(log.list()).toEqual([]);
     });
 
-    test("on the selector's empty stretch adds at the top, as the header's empty space does", () => {
+    test("on the element.style selector adds at the top, as DevTools does", () => {
       const node = editing();
       const section = block(node);
       const [head] = section.find("css-head");

@@ -6,8 +6,11 @@
  * text between the two pipes is selected once it goes in, and `||` leaves the
  * caret there; one with no pipes leaves the caret at its end.
  *
- * Copyright The Chromium Authors, under the BSD 3-Clause license, which
- * THIRD_PARTY_NOTICES.md reproduces.
+ * Copyright 2021 The Chromium Authors.
+ * Copyright (C) 2010 Nikita Vasilyev. All rights reserved.
+ * Copyright (C) 2010 Joseph Pecoraro. All rights reserved.
+ * Copyright (C) 2010 Google Inc. All rights reserved.
+ * Under the BSD 3-Clause license, which THIRD_PARTY_NOTICES.md reproduces.
  */
 
 /** The properties that take an image. */

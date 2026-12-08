@@ -779,7 +779,7 @@ export function createStylesView(context: StylesContext, page: StylesPage = PAGE
       section.setAttribute("aria-label", block.selectorText);
       for (const context of block.context) section.append(el("div", "css-context", context));
       block.selector.forEach((part, index) => {
-        if (index > 0) selector.append(", ");
+        if (index > 0) selector.append(el("span", "css-part", ", "));
         selector.append(el("span", part.matches ? "css-part" : "css-part off", part.text));
       });
       // The mark and the file keep together, as one end of the line.
