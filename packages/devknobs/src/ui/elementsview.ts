@@ -24,7 +24,7 @@ import { copyText } from "./copytext";
 import { el } from "./dom";
 import { createDomEditor } from "./domedit";
 import { createDomTree, type DomTree, elementOf } from "./domtree";
-import { letterMatches, typesInField } from "./keys";
+import { inField, letterMatches, typesInField } from "./keys";
 import { createStylesView, type StylesContext, type StylesPage, type StylesView } from "./stylesview";
 
 /** The name the console knows the node selected in the Elements panel by. */
@@ -50,6 +50,19 @@ export function undoKey(event: KeyboardEvent): "undo" | "redo" | null {
   if (!letterMatches(event, "z") || event.metaKey || event.ctrlKey || event.altKey) return null;
   if (event.isComposing || typesInField(event)) return null;
   return event.shiftKey ? "redo" : "undo";
+}
+
+/**
+ * Scrolls the page to an element shown that is off its screen, as one chosen
+ * from the crumbs or picked in the frame can be, the least way that shows it.
+ * One on the screen, even in part, as a click's pick is, is left where it is.
+ */
+export function onScreen(element: Element): void {
+  const view = element.ownerDocument?.defaultView;
+  if (!view || typeof element.getBoundingClientRect !== "function") return;
+  const box = element.getBoundingClientRect();
+  const off = box.bottom <= 0 || box.top >= view.innerHeight || box.right <= 0 || box.left >= view.innerWidth;
+  if (off) element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
 /**
@@ -126,6 +139,7 @@ export function createElementsView(context: StylesContext, parts: ElementsParts 
         if (fromTree) return;
         tree.reveal(element);
         dollar.set(element);
+        if (element) onScreen(element);
       },
     },
     parts.page,
@@ -239,6 +253,12 @@ export function createElementsView(context: StylesContext, parts: ElementsParts 
     refresh: () => styles.refresh(),
     escape: () => tree.escape() || styles.escape(),
     focus: () => styles.focus(),
+    picked(): void {
+      const root = node.getRootNode?.() as Document | ShadowRoot | undefined;
+      const at = root?.activeElement ?? null;
+      if (at && node.contains(at) && inField({ target: at, composedPath: () => [at] })) return;
+      tree.focus();
+    },
     destroy(): void {
       node.removeEventListener("keydown", onKeydown);
       stopDrag?.();

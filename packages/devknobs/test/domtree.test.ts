@@ -290,7 +290,7 @@ describe("the tree as built", () => {
   let selected: [Node, string | null][];
   let copied: string[];
 
-  const GLOBALS = ["window", "document", "MutationObserver"] as const;
+  const GLOBALS = ["window", "document", "MutationObserver", "ResizeObserver"] as const;
   const saved = GLOBALS.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
 
   beforeEach(() => {
@@ -611,6 +611,56 @@ describe("the tree as built", () => {
     tree?.destroy();
     tree = null;
     expect(cancelled).toEqual([3]);
+  });
+
+  test("the line revealed stays in sight as the view is laid out around it, until the user moves the tree", () => {
+    const sizes: { watched: unknown[]; callback: () => void }[] = [];
+    Object.defineProperty(globalThis, "ResizeObserver", {
+      configurable: true,
+      value: class {
+        watched: unknown[] = [];
+        constructor(readonly callback: () => void) {
+          sizes.push(this);
+        }
+        observe(node: unknown): void {
+          this.watched.push(node);
+        }
+        disconnect(): void {
+          this.watched = [];
+        }
+      },
+    });
+    const resize = () => sizes.forEach((one) => one.watched.length > 0 && one.callback());
+    // On the first pick the styles under the tree are not drawn yet, and the tree is as tall as the view.
+    const node = Object.assign(start(), { clientHeight: 600, clientWidth: 300 });
+    expect(sizes[0]?.watched).toEqual([node, list(node)]);
+    const { save, app } = setup();
+    tree?.reveal(as(save));
+    const on = rows(node).find((row) => row.attributes.get("aria-selected") === "true") as FakeNode;
+    Object.assign(on, { offsetTop: 400, offsetHeight: 20 });
+    tree?.reveal(as(save));
+    expect(node.scrollTop).toBe(0);
+    // The styles draw and take the tree's height: the line is below what shows, and is brought back to its middle.
+    Object.assign(node, { clientHeight: 100 });
+    resize();
+    expect(node.scrollTop).toBe(360);
+    // The user scrolls the tree: another change of size leaves it where they put it.
+    node.fire("wheel");
+    node.scrollTop = 0;
+    resize();
+    expect(node.scrollTop).toBe(0);
+    // A line chosen in the tree is the user's too.
+    tree?.reveal(as(save));
+    const div = rows(node).find((row) => said(row) === '<div id="app">') as FakeNode;
+    Object.assign(div, { offsetTop: 0, offsetHeight: 20 });
+    div.fire("click");
+    expect(selected).toEqual([[as(app), null]]);
+    node.scrollTop = 300;
+    resize();
+    expect(node.scrollTop).toBe(300);
+    tree?.destroy();
+    tree = null;
+    expect(sizes[0]?.watched).toEqual([]);
   });
 
   test("a deep line is brought into sight sideways, and a line far out is brought back", () => {

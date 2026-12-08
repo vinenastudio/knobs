@@ -161,8 +161,11 @@ export function createInspector(
         view = made;
         body.append(made.node);
         const element = current();
-        if (element) made.show(element);
-        else hold(null);
+        if (element) {
+          made.show(element);
+          // Picked while the view loaded: its line takes the focus, as a pick into the open view's does.
+          if (took && !inspect.isOn()) made.picked?.();
+        } else hold(null);
         return () => {
           made.destroy();
           if (view === made) view = null;
@@ -209,8 +212,10 @@ export function createInspector(
 
   const stopPicks = inspect.onPick((element) => {
     took = true;
-    if (view) view.show(element);
-    else hold(element);
+    if (view) {
+      view.show(element);
+      view.picked?.();
+    } else hold(element);
   });
 
   /** The view went back to the rows, or another took its place: the picking ends, the element is kept. */

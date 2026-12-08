@@ -204,6 +204,11 @@ export interface StylesView {
   escape(): boolean;
   /** Take the focus, on no control, so the keys of the picking stay its own. */
   focus(): void;
+  /**
+   * The element shown was picked on the page: where the view has a tree, its
+   * line takes the focus, as in the browser's tools, unless a field has it.
+   */
+  picked?(): void;
   destroy(): void;
 }
 
