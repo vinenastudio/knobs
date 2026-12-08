@@ -53,6 +53,34 @@ function releaseModals(): void {
   showModal = null;
 }
 
+/** Whether `keepFocusOff` listens on the document. */
+let watchingFocus = false;
+
+/**
+ * Where `interactivity` is not a property (before Chrome 135, Firefox, Safari),
+ * Tab and a page script's `focus()` still reach some page nodes under the
+ * frame, such as a skip link in the body's text or the children of a
+ * `display: contents` wrapper. Such a node gives the focus up as it takes it.
+ */
+function keepFocusOff(event: Event): void {
+  const path = event.composedPath();
+  if (path.some((node) => node instanceof Element && node.matches(ownSelector()))) return;
+  const target = path[0];
+  if (target instanceof HTMLElement || target instanceof SVGElement) target.blur();
+}
+
+function watchFocus(): void {
+  if (watchingFocus || (typeof CSS !== "undefined" && CSS.supports("interactivity", "inert"))) return;
+  watchingFocus = true;
+  document.addEventListener("focusin", keepFocusOff, true);
+}
+
+function unwatchFocus(): void {
+  if (!watchingFocus) return;
+  watchingFocus = false;
+  document.removeEventListener("focusin", keepFocusOff, true);
+}
+
 /**
  * Give the page under the frame plain dialogs and take its focus, until
  * `uncover`. `underneathCss` hides it.
@@ -60,9 +88,11 @@ function releaseModals(): void {
 export function cover(): void {
   holdModals();
   dropFocus();
+  watchFocus();
 }
 
-/** Give the page under the frame its own dialogs back. */
+/** Give the page under the frame its own dialogs and its focus back. */
 export function uncover(): void {
   releaseModals();
+  unwatchFocus();
 }

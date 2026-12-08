@@ -3,12 +3,13 @@ import { navigationOf } from "./reload";
 /**
  * The window above stays put while the frame is up: a frame-busting script in
  * the page in the frame would send it to the page, which in its frame again
- * would send it there forever. A click, a reload, a step back and a move
- * inside the document still go. A browser without the navigation api goes
+ * would send it there forever. A click, a script's move on a click, a reload,
+ * a step back and a move inside the document still go. A browser without the navigation api goes
  * unguarded.
  */
 
 let guarded: EventTarget | null = null;
+let guardedView: Window | null = null;
 
 /** Is `event` a script's move of the window to another document, which no click asked for? */
 export function busts(event: Event): boolean {
@@ -29,14 +30,27 @@ export function busts(event: Event): boolean {
   );
 }
 
+/**
+ * Does `view` have a click or a key on it right now? A click in the frame
+ * counts for the window above too, so a click handler's `top.location = …`
+ * or `window.open(…, "_top")` still goes, as no busting script can.
+ */
+function activated(view: Window | null): boolean {
+  const navigator: unknown = view ? Reflect.get(view, "navigator") : null;
+  if (typeof navigator !== "object" || navigator === null) return false;
+  const activation: unknown = Reflect.get(navigator, "userActivation");
+  return typeof activation === "object" && activation !== null && Reflect.get(activation, "isActive") === true;
+}
+
 function onNavigate(event: Event): void {
-  if (busts(event)) event.preventDefault();
+  if (busts(event) && !activated(guardedView)) event.preventDefault();
 }
 
 /** Keep the window where it is, until `unguard`. */
 export function guard(view: Window): void {
   if (guarded) return;
   guarded = navigationOf(view);
+  guardedView = guarded ? view : null;
   guarded?.addEventListener("navigate", onNavigate);
 }
 
@@ -44,4 +58,5 @@ export function guard(view: Window): void {
 export function unguard(): void {
   guarded?.removeEventListener("navigate", onNavigate);
   guarded = null;
+  guardedView = null;
 }

@@ -62,6 +62,20 @@ describe("guard", () => {
     expect(after.defaultPrevented).toBe(false);
   });
 
+  test("lets a script's move through while the window has a click on it", () => {
+    const navigation = new EventTarget();
+    const userActivation = { isActive: false };
+    const view = { navigation, navigator: { userActivation } } as unknown as Window;
+    guard(view);
+    const bust = navigate();
+    navigation.dispatchEvent(bust);
+    expect(bust.defaultPrevented).toBe(true);
+    userActivation.isActive = true;
+    const onClick = navigate();
+    navigation.dispatchEvent(onClick);
+    expect(onClick.defaultPrevented).toBe(false);
+  });
+
   test("does nothing in a browser without the navigation api", () => {
     expect(() => guard({} as Window)).not.toThrow();
     expect(() => unguard()).not.toThrow();

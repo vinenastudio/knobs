@@ -154,4 +154,4 @@ the content scripts run on every page (`<all_urls>`, at `document_start`), so th
 - under a real viewport the panel lives in the page, so it is fixed within the emulated viewport: as narrow as the phone, and scaled with it when the tab is smaller. docking it beside the page is a later step.
 - a phone's viewport is Chrome's mobile layout: a page with no `<meta name="viewport">` lays out at 980px, as on a real phone, where knobs' frame gives it the device's width. `ontouchstart` is set in the page, since Chrome adds it only on a load.
 - a tab's viewport follows the page's own size knobs: it is not carried to a page on another origin the way text size and preferences are.
-- a page that tries to break out of the frame (`top.location = location`) cannot: while knobs' frame is up, the tab turns down a script's move to another page, and lets a click through.
+- a page that tries to break out of the frame (`top.location = location`) cannot: while knobs' frame is up, the tab turns down a script's move to another page, and lets a click through, even one that moves the tab by script.

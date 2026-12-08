@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   apply,
   destroy,
@@ -356,6 +356,18 @@ describe("the prefers knobs across an unmount", () => {
     apply(SYSTEM_MEDIA);
     expect(root.style.getPropertyValue("color-scheme")).toBe("dark");
     expect(ownInline(root, "color-scheme")).toBeNull();
+  });
+
+  test("leave the root's style untouched when the page's color-scheme is already the knob's", () => {
+    const root = document.documentElement;
+    root.style.setProperty("color-scheme", "dark");
+    const set = spyOn(root.style, "setProperty");
+    const remove = spyOn(root.style, "removeProperty");
+    apply({ ...SYSTEM_MEDIA, scheme: "dark" });
+    apply(SYSTEM_MEDIA);
+    expect(set).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(root.style.getPropertyValue("color-scheme")).toBe("dark");
   });
 
   test("a list reads the touch screen and hears it come and go", () => {

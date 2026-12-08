@@ -403,6 +403,10 @@ class FakeElement extends EventTarget {
     return null;
   }
 
+  matches(selector: string): boolean {
+    return this.closest(selector) === this;
+  }
+
   append(...nodes: FakeElement[]): void {
     for (const node of nodes) {
       node.parent = this;
@@ -762,6 +766,7 @@ afterEach(() => {
     "MutationObserver",
     "Element",
     "getComputedStyle",
+    "CSS",
   ]) {
     Reflect.deleteProperty(globalThis, name);
   }
@@ -847,6 +852,43 @@ describe("the frame over the page", () => {
     focus(panel);
     apply(VIEWPORT);
     expect(blurred).toEqual(["INPUT"]);
+  });
+
+  test("where css cannot make the page inert, takes the focus off a page node as it takes it, and leaves knobs' own", () => {
+    const listeners = new Map<string, EventListener>();
+    Object.assign(document, {
+      addEventListener: (type: string, listener: EventListener, capture?: boolean) => {
+        if (capture === true) listeners.set(type, listener);
+      },
+      removeEventListener: (type: string, listener: EventListener, capture?: boolean) => {
+        if (capture === true && listeners.get(type) === listener) listeners.delete(type);
+      },
+    });
+    define("Element", FakeElement);
+    let inert = false;
+    define("CSS", {
+      supports: (property: string, value: string) => inert && property === "interactivity" && value === "inert",
+    });
+    const blurred: string[] = [];
+    const focusable = (tagName: string) =>
+      Object.assign(new FakeElement(tagName), { blur: () => blurred.push(tagName) });
+    const skip = focusable("A");
+    const panel = new FakeElement("SECTION");
+    panel.setAttribute("data-devknobs", "panel");
+    const field = focusable("INPUT");
+    panel.append(field);
+    body.append(skip, panel);
+    const focusin = (path: FakeElement[]) =>
+      listeners.get("focusin")?.(Object.assign(new Event("focusin"), { composedPath: () => path }));
+    apply(VIEWPORT);
+    focusin([skip, body]);
+    focusin([field, panel, body]);
+    expect(blurred).toEqual(["A"]);
+    reset();
+    expect(listeners.has("focusin")).toBe(false);
+    inert = true;
+    apply(VIEWPORT);
+    expect(listeners.has("focusin")).toBe(false);
   });
 
   test("keeps the window from a script's move to another document while the frame is up", () => {

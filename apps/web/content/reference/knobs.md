@@ -80,8 +80,9 @@ for frames:
 
 while the frame is up, the window turns down a script's move to another page,
 so a frame-busting script cannot reload the window into its frame forever. a
-click, a reload and a step back still go, so `target="_top"` links work. a
-browser without the navigation api does not hold the window back.
+click, a reload and a step back still go, so `target="_top"` links work, and a
+click can still move the window by script (`top.location.href = url` in a click
+handler). a browser without the navigation api does not hold the window back.
 
 the address bar and the tab title follow the frame, so a reload lands where the
 frame was. a page that refuses to be framed (`x-frame-options`,
