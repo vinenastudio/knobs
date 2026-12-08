@@ -4,16 +4,19 @@
  * project's inbox, registers the session for the hub, tries to be the hub,
  * gives the agent four tools. With `--channel` (or `KNOBS_CHANNEL=1`) it
  * also claims each new item sent to it and tells the agent through a Claude
- * Code channel notification. Logs go to stderr only.
+ * Code channel notification. Without it, under Claude Code, it claims each
+ * new item sent to it and hands it to that session's plugin hooks, as a file
+ * in `~/.knobs/hand/<claude pid>/` they print. Logs go to stderr only.
  */
-import { type FSWatcher, watch } from "node:fs";
+import { type FSWatcher, readdirSync, rmSync, watch } from "node:fs";
+import { join } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { VERSION } from "../version";
 import { extraExtensionIds, hubPort, startHub } from "./http";
-import { claimItem, ensureInbox, inboxDir, isItemId, type Item, markDone, pendingIds, pendingItems, prune } from "./inbox";
-import { renderItem, renderPending } from "./render";
-import { alive, claudeAbove, isLocalOrigin, originOf, removeSession, type Session, saveSession } from "./sessions";
+import { claimItem, ensureInbox, inboxDir, isItemId, type Item, knobsHome, markDone, pendingIds, pendingItems, privateDirs, prune, takenItem, writeAtomic } from "./inbox";
+import { renderHand, renderItem, renderPending } from "./render";
+import { alive, claudeAbove, handDir, isLocalOrigin, liveSessions, originOf, pruneHands, removeSession, type Session, saveSession } from "./sessions";
 
 /** The protocol revisions this server speaks, newest first. Not 2026-07-28: a channel server must not negotiate it. */
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -97,6 +100,13 @@ function stringArg(params: unknown, key: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** The Claude Code process this server runs under, or null. `KNOBS_CLAUDE_PID` stands in for it in tests, 0 for none. */
+function claudeOf(env: NodeJS.ProcessEnv): number | null {
+  const stand = env.KNOBS_CLAUDE_PID ?? "";
+  if (/^\d+$/.test(stand)) return Number(stand) || null;
+  return claudeAbove(process.ppid);
+}
+
 /** Run the server until stdin ends. Gives the exit code for a bad flag. */
 export function startMcp(args: readonly string[], cwd: string = process.cwd(), env: NodeJS.ProcessEnv = process.env): number | null {
   const log = (line: string): void => {
@@ -112,8 +122,14 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
   ensureInbox(inbox);
   const pruned = prune(inbox);
   if (pruned > 0) log(`pruned ${pruned} old items`);
-  const session: Session = { pid: process.pid, cwd, inbox, origins, extensions: extraExtensionIds(env), started: Date.now(), claude: claudeAbove(process.ppid) };
+  const claude = claudeOf(env);
+  const session: Session = { pid: process.pid, cwd, inbox, origins, extensions: extraExtensionIds(env), started: Date.now(), claude };
   saveSession(session);
+  pruneHands();
+  // Hand mode: under Claude Code with no channel, the items go to that session's hooks through this folder.
+  const hand = !channel && claude !== null ? handDir(claude) : null;
+  const handRoot = join(knobsHome(), "hand");
+  if (hand) privateDirs(knobsHome(), handRoot, hand);
   const stopHub = startHub(hubPort(env), env, log);
   log(`inbox ${inbox}`);
 
@@ -123,20 +139,67 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
   const reply = (id: Id, result: unknown): void => write({ id, result });
   const fail = (id: Id, code: number, message: string): void => write({ id, error: { code, message } });
 
-  /** Whether a claim's taker is a session that no longer runs. A hook's claim never is: the hook handed the item over. */
+  /** Whether a claim's taker is a session that no longer runs. */
   const gone = (claimedBy: Item["claimedBy"]): boolean => typeof claimedBy === "number" && !alive(claimedBy);
   const seen = new Set(pendingIds(inbox));
   let ready = false;
-  // Channel mode only: claim each new item sent to this session, or to one that is gone, and send it as a channel event.
+  /**
+   * Whether a new item is this session's to hand over: one sent to it, or one
+   * whose session is gone. A channel takes those all; in hand mode only the
+   * newest session in this folder does, so one session gets each.
+   */
+  const isMine = (item: Item): boolean => {
+    if (item.to === process.pid) return true;
+    if (item.to !== undefined && alive(item.to)) return false;
+    if (channel) return true;
+    const newest = liveSessions()
+      .filter((one) => one.inbox === inbox)
+      .sort((a, b) => b.started - a.started)[0];
+    return newest?.pid === process.pid;
+  };
+  /** Write the text the hooks print for an item. */
+  const handOver = (id: string, body: string): void => {
+    if (!hand) return;
+    try {
+      privateDirs(knobsHome(), handRoot, hand);
+      writeAtomic(hand, `${id}.txt`, body);
+    } catch (error) {
+      log(`could not hand over ${id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+  /** Take back an item's text the hooks have not shown yet, once the agent read the item here. */
+  const takeBack = (id: string): void => {
+    if (hand && isItemId(id)) rmSync(join(hand, `${id}.txt`), { force: true });
+  };
+  /** The items handed over that the hooks have not shown yet. */
+  const handed = (): Item[] => {
+    let names: string[] = [];
+    try {
+      if (hand) names = readdirSync(hand);
+    } catch {
+      // Not there.
+    }
+    return names
+      .filter((name) => name.endsWith(".txt"))
+      .map((name) => takenItem(inbox, name.slice(0, -4)))
+      .filter((item): item is Item => item !== null && item.claimedBy === process.pid);
+  };
+  // Channel mode: claim each new item that is this session's and send it as a channel event. Hand mode: claim it
+  // and hand it to the hooks; an item over the hooks' budget is not claimed, and its line says to call get_item.
   const scan = (): void => {
-    if (!ready || !channel) return;
+    if (!ready || (!channel && !hand)) return;
     for (const item of pendingItems(inbox)) {
-      if (seen.has(item.id)) continue;
-      if (item.to !== undefined && item.to !== process.pid && alive(item.to)) continue;
+      if (seen.has(item.id) || !isMine(item)) continue;
       seen.add(item.id);
+      const long = channel ? null : renderHand(item);
+      if (long?.long) {
+        handOver(item.id, long.text);
+        continue;
+      }
       const claim = claimItem(inbox, item.id, process.pid);
       if (!claim?.mine) continue;
-      write({ method: "notifications/claude/channel", params: { content: renderItem(claim.item), meta: { item_id: item.id, page: claim.item.page } } });
+      if (channel) write({ method: "notifications/claude/channel", params: { content: renderItem(claim.item), meta: { item_id: item.id, page: claim.item.page } } });
+      else handOver(item.id, renderHand(claim.item).text);
     }
   };
   let soon: ReturnType<typeof setTimeout> | undefined;
@@ -155,16 +218,20 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
 
   const call = (id: Id, params: unknown): void => {
     const name: unknown = typeof params === "object" && params !== null ? Reflect.get(params, "name") : undefined;
-    if (name === "pending_items") reply(id, text(renderPending(pendingItems(inbox))));
+    if (name === "pending_items") reply(id, text(renderPending([...pendingItems(inbox), ...handed()].sort((a, b) => (a.id < b.id ? -1 : 1)))));
     else if (name === "get_item") {
       const itemId = stringArg(params, "id");
       const claim = isItemId(itemId) ? claimItem(inbox, itemId, process.pid, gone) : null;
       if (!claim) reply(id, text(`No item ${itemId ?? ""}. Call pending_items for the ids.`, true));
       else if (!claim.mine) reply(id, text(`Item ${claim.item.id} is claimed by another session. Call pending_items for the others.`, true));
-      else reply(id, text(renderItem(claim.item)));
+      else {
+        takeBack(claim.item.id);
+        reply(id, text(renderItem(claim.item)));
+      }
     } else if (name === "mark_done") {
       const itemId = stringArg(params, "id");
       const done = isItemId(itemId) && markDone(inbox, itemId, stringArg(params, "note"));
+      if (done) takeBack(itemId);
       reply(id, done ? text(`Done: ${itemId}.`) : text(`No item ${itemId ?? ""}.`, true));
     } else if (name === "serve_origin") {
       const origin = originOf(stringArg(params, "origin") ?? "");

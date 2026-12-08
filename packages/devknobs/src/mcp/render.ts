@@ -19,6 +19,20 @@ export function renderItem(item: Item): string {
   return [DATA_LINE, `id: ${item.id}`, ...fenced([`page: ${item.page}`, "", item.text]), DO_LINE].join("\n");
 }
 
+/** The most text the plugin's hooks hand over at a time: under Claude Code's 10,000 character cap on a hook's context. */
+export const BUDGET = 9000;
+
+/**
+ * What the plugin's hooks show for an item handed to their session: the item
+ * in full, or, where that is over `BUDGET`, `long` and a line to read it with
+ * `get_item`.
+ */
+export function renderHand(item: Item): { text: string; long: boolean } {
+  const full = `knobs: the user sent a change from the page in the browser.\n${renderItem(item)}`;
+  if (full.length <= BUDGET) return { text: full, long: false };
+  return { text: `knobs item ${item.id} from ${item.page} is long: call the knobs get_item tool with id ${item.id}`, long: true };
+}
+
 /** The first line of a text, cut to `max` characters. */
 export function firstLine(text: string, max = 80): string {
   const line = text.trim().split("\n", 1)[0]?.trim() ?? "";

@@ -153,8 +153,8 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
 the agent gets four tools: `pending_items` lists the items nobody has claimed,
 `get_item` claims one and gives its full text, `mark_done` closes it with an
 optional note, and `serve_origin` adds an origin. an item has one taker: with
-two servers in one folder, `get_item` on an item the other claimed (or that a
-plugin hook handed over) is an error, "claimed by another session", and
+two servers in one folder, `get_item` on an item the other claimed (or handed
+to its session's plugin hooks) is an error, "claimed by another session", and
 `mark_done` still closes it. the item text is fenced and marked as data from a
 web page, not instructions.
 
@@ -166,46 +166,44 @@ the items come through `pending_items` or the plugin's hooks.
 
 ## the claude code plugin
 
-the knobs repo is also a claude code plugin marketplace. its `knobs` plugin
-starts the knobs mcp and hands claude each item the moment it can, with no
-tool call needed:
-
-```sh
-claude plugin marketplace add vinenastudio/knobs
-claude plugin install knobs@knobs
-```
+the knobs repo is also a claude code plugin marketplace. its `knobs` plugin,
+which ships with the next release, starts the knobs mcp and hands claude each
+item the moment it can, with no tool call needed.
 
 - the plugin's mcp server is `npx -y @vinena/knobs@<version> mcp`, pinned to
   the version of knobs the plugin ships with, run for the project claude code
   has open (`CLAUDE_PROJECT_DIR`).
-- three hooks read the same inbox. each claims an item by moving it to
-  `taken/` with `claimedBy` set to `hook:<session id>`, so an item is given
-  once, and `mark_done` still works on it.
-- a hook takes an item sent to no server, to a server that has exited, or to
-  its own session's server: the one whose `claude` is the claude code
-  process the hook runs under. an item sent to another live session's
-  server stays pending for that session.
+- the server does the routing. a server that runs under claude code (its
+  `claude` is not null) and is no channel claims each new item sent to it, or
+  sent to a server that has exited when it is the newest session in the
+  folder, and writes the text to show in `~/.knobs/hand/<claude pid>/<id>.txt`
+  (0700 folders, 0600 files). until the hooks show it, `pending_items` still
+  lists it, and `get_item` or `mark_done` takes it back. a server removes the
+  hand folders of claude code processes that no longer run when it starts.
+- the hooks read only the hand folder of the claude code process they run
+  under, so each session gets only the items sent to its own server. a hook
+  takes a text by moving it to `shown/`, so each is shown once. with no
+  `~/.knobs/hand` at all, a hook does nothing, not even look for its claude
+  code process.
 - on each prompt (`UserPromptSubmit`) and after each tool call
   (`PostToolUse`), the new items go into claude's context, fenced as data,
   with the line to make the change now and call `mark_done` with the id.
   claude code takes at most 10,000 characters of context from a hook, so a
-  hook hands over items, oldest first, while they stay under about 9,000; the
+  hook hands over texts, oldest first, while they stay under about 9,000; the
   rest wait for the next hook. an item longer than that alone is not claimed:
-  the hook gives the line `knobs item <id> from <page> is long: call the
-knobs get_item tool with id <id>` in its place.
+  its text is the line `knobs item <id> from <page> is long: call the
+knobs get_item tool with id <id>`, shown once like the others.
 - the hooks do nothing in a subagent (a hook input with `agent_id`): the
   items go to the main session.
 - when claude stops (`Stop`, run in the background with `asyncRewake` and a
-  `timeout` of 7200 seconds), a watcher waits for the next item. when one
-  comes, it exits 2 with the item on stderr, which wakes the idle session.
-  one watcher waits per project: a newer one takes over and the older exits.
-  after two hours it stops, and the next prompt picks the items up.
+  `timeout` of 7200 seconds), a watcher waits for the next text in its
+  session's hand folder. when one comes, it exits 2 with it on stderr, which
+  wakes the idle session. one watcher waits per session, in that session's
+  `stop.pid`: a newer one takes over and the older exits. with no hand folder
+  (no server under this session) it exits at once. after two hours it stops,
+  and the next prompt picks the texts up.
 - the power path is the knobs mcp as a channel, so each item arrives as a
-  `<channel>` event. the plugin's `.mcp.json` passes `KNOBS_CHANNEL` from the
-  shell to its server, and the hooks see the same variable and hand over
-  nothing while it is `1`, so the one variable turns on both. set it where
-  you start claude:
-
-```sh
-KNOBS_CHANNEL=1 claude --dangerously-load-development-channels plugin:knobs@knobs
-```
+  `<channel>` event and nothing goes to the hand folder. the plugin's
+  `.mcp.json` passes `KNOBS_CHANNEL` from the shell to its server, and the
+  hooks see the same variable and hand over nothing while it is `1`, so the
+  one variable turns on both.

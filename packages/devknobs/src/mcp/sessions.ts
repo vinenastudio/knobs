@@ -20,7 +20,7 @@ export interface Session {
   extensions: string[];
   /** When it started, in ms since the epoch. */
   started: number;
-  /** The pid of the Claude Code process it runs under, the nearest `claude` above it, or null. The plugin's hooks match it with their own. */
+  /** The pid of the Claude Code process it runs under, the nearest `claude` above it, or null. The server hands its items to that session's hooks. */
   claude?: number | null;
 }
 
@@ -75,6 +75,25 @@ export function claudeAbove(pid: number, depth = 12): number | null {
     at = Number(match[1]);
   }
   return null;
+}
+
+/** Where the server under a Claude Code process puts the items it hands to that session, for the plugin's hooks. */
+export function handDir(claude: number): string {
+  return join(knobsHome(), "hand", String(claude));
+}
+
+/** Remove the hand folders of Claude Code processes that no longer run. */
+export function pruneHands(): void {
+  const root = join(knobsHome(), "hand");
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (/^\d+$/.test(name) && !alive(Number(name))) rmSync(join(root, name), { recursive: true, force: true });
+  }
 }
 
 /** Write a session's file whole. */

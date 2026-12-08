@@ -1,14 +1,19 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RETRY } from "../src/mcp/http";
+import { inboxDir, writeItem } from "../src/mcp/inbox";
 import { DATA_LINE, DO_LINE } from "../src/mcp/render";
-import { claudeAbove } from "../src/mcp/sessions";
+
+/** The Claude Code plugin's hook script. */
+const HOOK = join(import.meta.dir, "../../../plugins/knobs/hooks/knobs-hook.mjs");
 
 let home = "";
 let built = "";
+let bin = "";
+const before = process.env.HOME;
 const port = 20000 + Math.floor(Math.random() * 30000);
 const running: ChildProcessWithoutNullStreams[] = [];
 
@@ -16,17 +21,24 @@ const running: ChildProcessWithoutNullStreams[] = [];
 beforeAll(async () => {
   home = mkdtempSync(join(tmpdir(), "knobs-mcp-home-"));
   built = mkdtempSync(join(tmpdir(), "knobs-mcp-cli-"));
+  bin = mkdtempSync(join(tmpdir(), "knobs-mcp-bin-"));
+  // A process named `claude`, as Claude Code's is, to run a server under.
+  symlinkSync("/bin/sh", join(bin, "claude"));
+  process.env.HOME = home;
   const result = await Bun.build({ entrypoints: [join(import.meta.dir, "../src/cli.ts")], outdir: built, target: "node", format: "esm" });
   if (!result.success) throw new Error(result.logs.join("\n"));
 });
 
 afterAll(() => {
   for (const one of running) one.kill();
+  process.env.HOME = before;
   rmSync(home, { recursive: true, force: true });
   rmSync(built, { recursive: true, force: true });
+  rmSync(bin, { recursive: true, force: true });
 });
 
 interface Server {
+  /** The server, or the `claude` shell it runs under. */
   child: ChildProcessWithoutNullStreams;
   cwd: string;
   /** The next message the server writes that passes the test. */
@@ -35,8 +47,15 @@ interface Server {
   request: (id: number, method: string, params?: object) => Promise<Record<string, unknown>>;
 }
 
-function start(args: string[] = [], cwd = mkdtempSync(join(home, "project-")), env: Record<string, string> = {}): Server {
-  const child = spawn("node", [join(built, "cli.js"), "mcp", ...args], { cwd, env: { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_PORT: String(port), KNOBS_CHANNEL: "", ...env } });
+/**
+ * Start a server. Not under Claude Code (`KNOBS_CLAUDE_PID=0`), unless
+ * `underClaude`: then it runs under a shell named `claude`, found by its walk.
+ */
+function start(args: string[] = [], cwd = mkdtempSync(join(home, "project-")), env: Record<string, string> = {}, underClaude = false): Server {
+  const fullEnv = { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_PORT: String(port), KNOBS_CHANNEL: "", KNOBS_CLAUDE_PID: underClaude ? "" : "0", ...env };
+  const child = underClaude
+    ? spawn(join(bin, "claude"), ["-c", 'node "$0" mcp "$@"; true', join(built, "cli.js"), ...args], { cwd, env: fullEnv })
+    : spawn("node", [join(built, "cli.js"), "mcp", ...args], { cwd, env: fullEnv });
   running.push(child);
   const seen: Record<string, unknown>[] = [];
   const waiting: (() => void)[] = [];
@@ -111,6 +130,46 @@ function exited(server: Server): Promise<number | null> {
   });
 }
 
+async function until(check: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(20);
+  }
+}
+
+/** The pid of the server whose session file names `claude` as its Claude Code process. */
+async function serverUnder(claude: number): Promise<number> {
+  const dir = join(home, ".knobs", "sessions");
+  let pid = 0;
+  await until(() => {
+    for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+      if (!name.endsWith(".json")) continue;
+      const session = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      if (session.claude === claude) pid = session.pid;
+    }
+    return pid !== 0;
+  });
+  return pid;
+}
+
+interface HookRun {
+  child: ChildProcessWithoutNullStreams;
+  done: Promise<{ code: number | null; stdout: string; stderr: string }>;
+}
+
+/** The plugin's hook, as the session of Claude Code process `claude` runs it. */
+function hook(mode: string, claude: number, env: Record<string, string> = {}): HookRun {
+  const child = spawn("node", [HOOK, mode], { env: { ...process.env, HOME: home, KNOBS_CHANNEL: "", KNOBS_HOOK_CLAUDE_PID: String(claude), ...env } });
+  running.push(child);
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString("utf8")));
+  child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString("utf8")));
+  child.stdin.end("{}");
+  return { child, done: new Promise((resolve) => child.on("close", (code) => resolve({ code, stdout, stderr }))) };
+}
+
 describe("knobs mcp", () => {
   test("initialize, tools, a POST that becomes a channel event with --channel, claim and done", async () => {
     const server = start(["--origin", "http://localhost:3000", "--channel"]);
@@ -149,8 +208,9 @@ describe("knobs mcp", () => {
 
     const sessionFile = join(home, ".knobs", "sessions", `${server.child.pid}.json`);
     expect(existsSync(sessionFile)).toBe(true);
-    // The Claude Code process above the server, the one the plugin's hooks match: here the one above this test, if any.
-    expect(JSON.parse(readFileSync(sessionFile, "utf8")).claude).toBe(claudeAbove(process.pid));
+    // Not under Claude Code here (`KNOBS_CLAUDE_PID=0`): no hand folder either.
+    expect(JSON.parse(readFileSync(sessionFile, "utf8")).claude).toBeNull();
+    expect(existsSync(join(home, ".knobs", "hand", "0"))).toBe(false);
     server.child.stdin.end();
     expect(await exited(server)).toBe(0);
     expect(existsSync(sessionFile)).toBe(false);
@@ -240,6 +300,87 @@ describe("knobs mcp", () => {
     second.child.stdin.end();
     await exited(second);
   }, 15000);
+
+  test("under Claude Code, each server hands the items sent to it to its own session's hooks only", async () => {
+    const hands = join(home, ".knobs", "hand");
+    const dead = join(hands, String(2 ** 22 + 12346));
+    mkdirSync(dead, { recursive: true });
+    const cwd = mkdtempSync(join(home, "project-"));
+    const a = start(["--origin", "http://localhost:3000"], cwd, {}, true);
+    await initialize(a);
+    await Bun.sleep(20);
+    const b = start(["--origin", "http://localhost:3000"], cwd, {}, true);
+    await initialize(b);
+    const claudeA = a.child.pid ?? 0;
+    const claudeB = b.child.pid ?? 0;
+    // The session files name the `claude` process each server runs under.
+    const serverA = await serverUnder(claudeA);
+    const serverB = await serverUnder(claudeB);
+    expect(serverA).not.toBe(serverB);
+    const handA = join(hands, String(claudeA));
+    const handB = join(hands, String(claudeB));
+    expect(statSync(handA).mode & 0o777).toBe(0o700);
+    expect(statSync(handB).mode & 0o777).toBe(0o700);
+    expect(existsSync(dead)).toBe(false);
+
+    // Both sessions wait at once; A's waiter does not replace B's.
+    const waitB = hook("stop", claudeB, { KNOBS_STOP_WAIT_MS: "20000" });
+    await until(() => existsSync(join(handB, "stop.pid")));
+    const tokenB = readFileSync(join(handB, "stop.pid"), "utf8");
+    const waitA = hook("stop", claudeA, { KNOBS_STOP_WAIT_MS: "3000" });
+    await until(() => existsSync(join(handA, "stop.pid")));
+    expect(readFileSync(join(handB, "stop.pid"), "utf8")).toBe(tokenB);
+
+    // The hub sends it to the newest session that serves the origin, B, and only B's waiter wakes.
+    await hubUp();
+    expect((await post("http://localhost:3000", "http://localhost:3000/", "for b")).status).toBe(200);
+    const woke = await waitB.done;
+    expect(woke.code).toBe(2);
+    expect(woke.stderr).toContain(DATA_LINE);
+    expect(woke.stderr).toContain("```text\npage: http://localhost:3000/\n\nfor b\n```");
+    expect(woke.stderr).toContain(DO_LINE);
+    const id = /id: (\S+)/.exec(woke.stderr)?.[1] ?? "";
+    expect(statSync(join(handB, "shown", `${id}.txt`)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(join(inboxDir(cwd), "taken", `${id}.json`), "utf8")).claimedBy).toBe(serverB);
+    expect(await waitA.done).toMatchObject({ code: 0, stderr: "" });
+    expect(await hook("tool", claudeA).done).toMatchObject({ code: 0, stdout: "" });
+    expect(textOf(await b.request(2, "tools/call", { name: "get_item", arguments: { id } }))).toContain("for b");
+
+    // An item whose server is gone goes to the newest session; pending_items lists it until the hooks show it.
+    const orphan = writeItem(inboxDir(cwd), { type: "knobs.grab", origin: "http://localhost:3000", page: "http://localhost:3000/", text: "orphan", payload: null, to: 2 ** 22 + 12345 });
+    await until(() => existsSync(join(handB, `${orphan.id}.txt`)));
+    expect(existsSync(join(handA, `${orphan.id}.txt`))).toBe(false);
+    expect(textOf(await b.request(3, "tools/call", { name: "pending_items", arguments: {} }))).toContain(`${orphan.id} http://localhost:3000/ orphan`);
+    expect(textOf(await b.request(4, "tools/call", { name: "get_item", arguments: { id: orphan.id } }))).toContain("orphan");
+    expect(existsSync(join(handB, `${orphan.id}.txt`))).toBe(false);
+
+    // A long item is not claimed: its line is shown once, then the waiter has nothing to wake for.
+    expect((await post("http://localhost:3000", "http://localhost:3000/", "z".repeat(9500))).status).toBe(200);
+    const long = await hook("stop", claudeB, { KNOBS_STOP_WAIT_MS: "5000" }).done;
+    expect(long.code).toBe(2);
+    const longId = /^knobs item (\S+) from http:\/\/localhost:3000\/ is long: call the knobs get_item tool with id \1\n$/.exec(long.stderr)?.[1] ?? "";
+    expect(longId).not.toBe("");
+    expect(await hook("stop", claudeB, { KNOBS_STOP_WAIT_MS: "600" }).done).toMatchObject({ code: 0, stderr: "" });
+    expect(textOf(await b.request(5, "tools/call", { name: "pending_items", arguments: {} }))).toContain(longId);
+    expect(textOf(await b.request(6, "tools/call", { name: "get_item", arguments: { id: longId } }))).toContain("zzzz");
+
+    a.child.stdin.end();
+    b.child.stdin.end();
+    expect(await Promise.all([exited(a), exited(b)])).toEqual([0, 0]);
+  }, 20000);
+
+  test("a channel server under Claude Code sends channel events and hands nothing", async () => {
+    const server = start(["--origin", "http://localhost:5000", "--channel"], undefined, {}, true);
+    await initialize(server);
+    expect(await serverUnder(server.child.pid ?? 0)).toBeGreaterThan(0);
+    await hubUp();
+    expect((await post("http://localhost:5000", "http://localhost:5000/", "by channel")).status).toBe(200);
+    const event = await server.next((message) => message.method === "notifications/claude/channel");
+    expect((event.params as { content: string }).content).toContain("by channel");
+    expect(existsSync(join(home, ".knobs", "hand", String(server.child.pid)))).toBe(false);
+    server.child.stdin.end();
+    await exited(server);
+  });
 
   test("a bad flag exits 1", async () => {
     const server = start(["--nope"]);

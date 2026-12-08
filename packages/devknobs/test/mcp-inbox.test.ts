@@ -62,18 +62,15 @@ describe("items", () => {
     const item = writeItem(dir, grab);
     expect(claimItem(dir, item.id, 1)?.mine).toBe(true);
     expect(claimItem(dir, item.id, 2)).toMatchObject({ item: { id: item.id, claimedBy: 1 }, mine: false });
-    expect(claimItem(dir, item.id, "hook:abc")?.mine).toBe(false);
     expect(readdirSync(join(dir, "taken"))).toEqual([`${item.id}.json`]);
   });
 
-  test("a claim whose taker is gone is taken over; a hook's claim never is", () => {
+  test("a claim whose taker is gone is taken over", () => {
     const dir = inboxDir(mkdtempSync(join(home, "p-")));
     const item = writeItem(dir, grab);
     claimItem(dir, item.id, 1);
+    expect(claimItem(dir, item.id, 3, (by) => by === 2)).toMatchObject({ item: { claimedBy: 1 }, mine: false });
     expect(claimItem(dir, item.id, 2, (by) => by === 1)).toMatchObject({ item: { claimedBy: 2 }, mine: true });
-    const hooked = writeItem(dir, grab);
-    claimItem(dir, hooked.id, "hook:abc");
-    expect(claimItem(dir, hooked.id, 2, (by) => typeof by === "number")?.mine).toBe(false);
   });
 
   test("folders are 0700 and files 0600, even folders made before", () => {

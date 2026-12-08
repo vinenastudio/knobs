@@ -26,8 +26,8 @@ export interface Item {
   received: number;
   /** The pid of the session the hub sent it to. */
   to?: number;
-  /** Who claimed it: a session's pid, or `hook:<session id>` for the Claude Code plugin's hook. */
-  claimedBy?: number | string;
+  /** The pid of the session that claimed it. */
+  claimedBy?: number;
   /** When it was marked done, and the agent's note. */
   done?: number;
   note?: string;
@@ -120,6 +120,11 @@ export function pendingItems(dir: string): Item[] {
     .filter((item): item is Item => item !== null);
 }
 
+/** A claimed item, or null with none. */
+export function takenItem(dir: string, id: string): Item | null {
+  return isItemId(id) ? readItem(join(dir, "taken", `${id}.json`)) : null;
+}
+
 /** A claimed item, and whether it is the claimer's own. */
 export interface Claim {
   item: Item;
@@ -133,7 +138,7 @@ export interface Claim {
  * twice, or where `gone` says its taker no longer runs, and then `by` takes
  * it over. Null for none.
  */
-export function claimItem(dir: string, id: string, by: number | string, gone: (claimedBy: Item["claimedBy"]) => boolean = () => false): Claim | null {
+export function claimItem(dir: string, id: string, by: number, gone: (claimedBy: Item["claimedBy"]) => boolean = () => false): Claim | null {
   if (!isItemId(id)) return null;
   const taken = join(dir, "taken", `${id}.json`);
   let won = false;

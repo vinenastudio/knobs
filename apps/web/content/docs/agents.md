@@ -68,21 +68,12 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
 
 ## the claude code plugin
 
-the knobs plugin starts the knobs mcp for you and hands claude each item as
-it comes, also when the session is idle:
-
-```sh
-claude plugin marketplace add vinenastudio/knobs
-claude plugin install knobs@knobs
-```
+the knobs plugin ships with the next release. it starts the knobs mcp for you
+and hands claude each item as it comes, also when the session is idle.
 
 its hooks give claude the new items on each prompt and after each tool call,
 and a background `Stop` hook wakes an idle session when an item comes. each
-session takes only the items sent to its own knobs mcp, about 9,000
+session gets only the items sent to its own knobs mcp, about 9,000
 characters at a time; a longer item comes with a line to read it with
-`get_item`. subagents get none. to get each item as a channel event instead, turn channel mode on with
-`KNOBS_CHANNEL=1`, which also turns the hooks off:
-
-```sh
-KNOBS_CHANNEL=1 claude --dangerously-load-development-channels plugin:knobs@knobs
-```
+`get_item`. subagents get none. to get each item as a channel event instead,
+turn channel mode on with `KNOBS_CHANNEL=1`, which also turns the hooks off.
