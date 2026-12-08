@@ -3,7 +3,7 @@ title: knobs vs Polypane
 meta_title: knobs vs Polypane: price, platform and features compared
 description: knobs and Polypane side by side: price, platform and each feature, taken from the vendors' own pages. Facts only, checked on 2026-11-13.
 order: 1
-updated: 2026-11-13
+updated: 2026-12-08
 terms: polypane alternative, polypane vs, polypane vs knobs
 ---
 

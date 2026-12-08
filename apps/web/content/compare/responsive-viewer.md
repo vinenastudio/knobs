@@ -3,7 +3,7 @@ title: knobs vs Responsive Viewer
 meta_title: knobs vs Responsive Viewer: two Chrome extensions compared
 description: knobs and Responsive Viewer side by side: price, platform, license and each feature, from their own pages. Facts only, checked on 2026-11-13.
 order: 4
-updated: 2026-11-13
+updated: 2026-12-08
 terms: responsive viewer alternative, responsive viewer vs, responsive viewer chrome extension
 ---
 

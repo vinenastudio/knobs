@@ -3,7 +3,7 @@ title: knobs vs Responsively App
 meta_title: knobs vs Responsively App: platform and features compared
 description: knobs and Responsively App side by side: price, platform, license and each feature, from their own pages and code. Facts only, checked on 2026-11-13.
 order: 2
-updated: 2026-11-13
+updated: 2026-12-08
 terms: responsively app alternative, responsively app vs, responsively alternative
 ---
 

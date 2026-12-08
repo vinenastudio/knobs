@@ -3,7 +3,7 @@ title: knobs vs Sizzy
 meta_title: knobs vs Sizzy: price, platform and features side by side
 description: knobs and Sizzy side by side: price, platform and each feature, taken from the vendors' own pages. Facts only, checked on 2026-11-13.
 order: 3
-updated: 2026-11-13
+updated: 2026-12-08
 terms: sizzy alternative, sizzy vs, sizzy vs knobs
 ---
 

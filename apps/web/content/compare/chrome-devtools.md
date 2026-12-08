@@ -3,7 +3,7 @@ title: knobs vs Chrome DevTools
 meta_title: knobs vs Chrome DevTools device mode and emulation compared
 description: knobs and Chrome DevTools side by side: device mode, rendering emulation, sensors and agent access, from their own docs. Facts only, checked on 2026-11-13.
 order: 5
-updated: 2026-11-13
+updated: 2026-12-08
 terms: chrome devtools device mode, chrome devtools emulation, chrome devtools alternative
 ---
 
