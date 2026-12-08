@@ -307,7 +307,8 @@ panel, boxes, frame and styles, are never in it.
 
 the pointer on a line boxes its element on the page, margin and padding as
 the picking draws them. a click selects a line and the styles follow it, and
-a pick on the page or a crumb selects its element in the tree. the arrows
+a pick on the page or a crumb selects its element in the tree, scrolls its
+line into sight and gives the tree the focus. the arrows
 move as in the Elements panel: up and down a line, right opens a line or goes
 into it, left closes it or goes to its parent, Home and End to the ends. the
 selected line ends with `== $0`, and `$0` on the page's window is that node
@@ -395,6 +396,13 @@ modes, and each edit goes on the page at once:
   escape leaves it as it was, and tab puts it on and goes to the next value,
   shift and tab to the one before. a value the page does not take turns red
   and stays open. `!important` at its end is kept
+- ↑ and ↓ in a value field, with no list open, change the number at the
+  caret, as in the browsers' own tools: 1 a step, 10 with shift, 0.1 with
+  alt. the unit stays, so `12px` becomes `13px`, and in a value with many
+  numbers, such as `translate(10px, 20px)`, `0 0 4px #000` or
+  `rgba(0, 0, 0, 0.5)`, only the one at the caret changes. the page shows
+  each step at once, enter or tab keeps it as one edit, and escape puts the
+  value back
 - the checkbox at a line's start, in a gutter every line keeps, turns the
   declaration off and on. it shows with the pointer or the focus on the line,
   and always on a line that is off, which stays where it stood, struck
@@ -405,9 +413,14 @@ modes, and each edit goes on the page at once:
   names are every property the browser knows, asked of the browser, and the
   custom properties the page sets. values are the keywords knobs
   suggests that the browser takes for the property (`CSS.supports`), named colors where it takes a color,
-  `var(--x)` for each custom property, and `inherit`, `initial`, `unset`,
-  `revert` and `revert-layer`. an empty field shows the whole list as it
-  gets the focus. ↑ and ↓ mark one (↓ also opens the list), and ↩ or Tab
+  `var(--x)` for each custom property, the functions the browser takes for
+  the property, such as `translate()` for `transform` or `linear-gradient()`
+  for `background-image`, and `inherit`, `initial`, `unset`, `revert` and
+  `revert-layer`. taking a function puts the caret between its parentheses.
+  the list opens above the field where there is no room under it, so it
+  always shows in full. an empty field shows the whole list as it
+  gets the focus. ↑ and ↓ mark one (↓ also opens the list, in a value with no number to
+  change), and ↩ or Tab
   takes the one marked; Tab in a name goes on to the value. with none
   marked, ↩ and Tab take the first only where it starts with the word typed,
   so `bl` becomes `block`, while a number such as `1`, a `#` color, a value

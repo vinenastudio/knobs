@@ -96,10 +96,12 @@ card shows the color, font, contrast and spacing.
 click a value to edit it, the checkbox at a line's start turns it off and
 on, and `+ add property` adds one. as you type a name or a value, a list
 suggests what the browser takes: every property it knows and the page's
-custom properties, then for a value its keywords, named colors and
-`var(--x)`; an empty field shows the whole list. ↑ and ↓ pick one, ↩ or Tab
-takes it, or the first where it completes what you typed (Tab in a name goes
-on to the value), and esc closes the list. the changes at the foot count the edits,
+custom properties, then for a value its keywords, functions such as
+`translate()`, named colors and `var(--x)`; an empty field shows the whole
+list. ↑ and ↓ pick one, ↩ or Tab takes it, or the first where it completes
+what you typed (Tab in a name goes on to the value), and esc closes the list.
+with no list open, ↑ and ↓ change the number at the caret, 10 with shift and
+0.1 with alt, and the page shows each step at once. the changes at the foot count the edits,
 `changes (N)`: click it to show each edit as `-` and `+` lines, and it stays
 as you leave it. `Z` undoes and `⇧Z` (`Shift Z` off a Mac) redoes while the
 focus is in the view and not in a field (⌘Z and Ctrl Z do not), and `copy
