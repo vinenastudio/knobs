@@ -34,7 +34,7 @@ import { realNow } from "../engine/clock";
 import { webStorage } from "../engine/fresh";
 import { newer, stamped } from "../engine/stored";
 import { itemKeys, readItem, removeItem, sameItem, writeItem } from "../engine/storekeys";
-import { type Edit, type EditKind, type EditLog, type EditPlace, edits } from "./log";
+import { cut, type Edit, type EditKind, type EditLog, type EditOrigin, type EditPlace, type EditTarget, edits, NAME_MAX, ORIGIN_MAX, TEXT_MAX } from "./log";
 import { riskyEdit } from "./risk";
 
 /** An edit as kept and as `setEdits` takes it: an `edits()` entry, its id left out. */
@@ -117,6 +117,40 @@ function readRule(value: unknown): Edit["target"]["rule"] | null {
   return { selectorText, sheet, owner, sheetId, path: path.map(Number), context: context.map(String) };
 }
 
+/** A text that is not empty, cut to `max`, or undefined for anything else. */
+function capped(value: unknown, max: number): string | undefined {
+  return typeof value === "string" && value !== "" ? cut(value, max) : undefined;
+}
+
+/** What a target says of its element, each field that is not of its type left out. They only help an agent find the element, so none of them makes an edit unreadable. */
+function readIdentity(from: Record<string, unknown>, into: EditTarget): void {
+  const fields: [keyof EditTarget, string | undefined][] = [
+    ["component", capped(from.component, NAME_MAX)],
+    ["tag", capped(from.tag, NAME_MAX)],
+    ["text", capped(from.text, TEXT_MAX)],
+    ["classes", capped(from.classes, NAME_MAX)],
+  ];
+  for (const [key, text] of fields) if (text !== undefined) Reflect.set(into, key, text);
+  // A selector cut short would find nothing: one too long is left out.
+  if (typeof from.stable === "string" && from.stable !== "" && [...from.stable].length <= NAME_MAX) into.stable = from.stable;
+  if (from.inlineStyle === true) into.inlineStyle = true;
+}
+
+/** Where an edit's value came from, or undefined where it is not one of the shapes an origin has. */
+function readOrigin(value: unknown): EditOrigin | undefined {
+  if (!isFields(value)) return undefined;
+  if (value.kind === "none") return { kind: "none" };
+  const origin = capped(value.value, ORIGIN_MAX);
+  if (origin === undefined) return undefined;
+  if (value.kind === "inline") return { kind: "inline", value: origin };
+  const selector = capped(value.selector, ORIGIN_MAX);
+  if (selector === undefined) return undefined;
+  if (value.kind === "inherited") return { kind: "inherited", selector, value: origin };
+  if (value.kind !== "rule") return undefined;
+  const sheet = capped(value.sheet, ORIGIN_MAX);
+  return sheet === undefined ? { kind: "rule", selector, value: origin } : { kind: "rule", selector, value: origin, sheet };
+}
+
 /** One edit in `edits()`'s shape, read field by field, or null where it is not one. Its id, where it has one, is left out. */
 export function readSavedEdit(value: unknown): SavedEdit | null {
   if (!isFields(value)) return null;
@@ -134,6 +168,9 @@ export function readSavedEdit(value: unknown): SavedEdit | null {
     if (!rule) return null;
     read.target.rule = rule;
   }
+  readIdentity(target, read.target);
+  const origin = readOrigin(value.origin);
+  if (origin) read.origin = origin;
   if (kind === "move") {
     const from = readPlace(value.from);
     const to = readPlace(value.to);

@@ -463,9 +463,12 @@ several edits of one property come to one change, and one that went back to
 where it started to none. `Z` undoes the last edit and `⇧Z` (`Shift Z` off
 a Mac) does it again, while the focus is in the view and not in a field. `copy prompt for
 agent` copies a prompt that asks a coding agent to put the edits in the
-code: each element's selector, its file and line where grab finds them, the
-rule and its stylesheet, and each property from its value before to its
-value after, a new rule with its selector to add where the element's styles
+code: a line with the page's address, the knobs that change how it looks
+and any state forced on an element, then each element, numbered, by its
+tag, the start of its text, its component and its file, line and column
+where grab finds them, its classes and a selector, the rule and its
+stylesheet, and each property from its value before, with the rule it came
+from, to its value after, a new rule with its selector to add where the element's styles
 are written, and for the html each text, attribute and markup from before
 to after, a hide, a delete and a move, with the place it went as selectors
 (``move it: at the end of <ul class="menu"> -> before <li class="a"> in <ul class="menu"> (into `ul.menu`, before `li.a`)``). with html edits it ends by asking the agent

@@ -165,7 +165,7 @@ describe("a new rule as text", () => {
 
   test("asks the agent to add it in the source, with the element's file and line", () => {
     const prompt = promptText(made);
-    expect(prompt).toContain(["1. Element `a.cta`", "   Source: src/Hero.tsx:42", "   New rule: `.cta:hover`, to add in the source", "   background: (not set) -> #2f6df6"].join("\n"));
+    expect(prompt).toContain(["1. Element `a.cta` (src/Hero.tsx:42)", "   New rule: `.cta:hover`, to add in the source", "   background: (not set) -> #2f6df6"].join("\n"));
     expect(prompt).toContain(NEW_RULE_NOTE);
   });
 

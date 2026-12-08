@@ -4,7 +4,7 @@ import type { DomTree, DomTreeContext } from "../src/ui/domtree";
 import { attrEdit, htmlEdit } from "../src/edit/html";
 import { type Change, createEditLog, type EditLog } from "../src/edit/log";
 import type { Keeper } from "../src/edit/keep";
-import { createDollar, createElementsView, DOLLAR, onScreen, undoKey } from "../src/ui/elementsview";
+import { createDollar, createElementsView, DOLLAR, onScreen, pageNow, undoKey } from "../src/ui/elementsview";
 import type { StylesPage, StylesView } from "../src/ui/stylesview";
 import type { Tips } from "../src/ui/tooltip";
 import { as as pageNode, elem, page as pageOf } from "./dom-page";
@@ -438,6 +438,19 @@ describe("the elements view", () => {
     view?.destroy();
     view = null;
     expect(DOLLAR in (app.ownerDocument.defaultView as object)).toBe(false);
+  });
+});
+
+describe("the page the prompt says", () => {
+  test("has the knobs that change its look and the element whose states are forced, by the selector its edits have", () => {
+    const button = { tagName: "BUTTON" } as unknown as Element;
+    const force = { state: () => ({ element: button, states: ["hover" as const] }), set: () => [], clear: () => undefined, sync: () => undefined, on: () => true };
+    const said = pageNow(createEditLog(), { getState: () => ({ ...DEFAULT_STATE, scheme: "dark" }), force });
+    expect(said.settings).toEqual(["scheme dark"]);
+    expect(said.forced).toEqual({ selector: "button", states: ["hover"] });
+    const none = pageNow(createEditLog(), { getState: () => DEFAULT_STATE, force: { ...force, state: () => null } });
+    expect(none.settings).toEqual([]);
+    expect(none.forced).toBeUndefined();
   });
 });
 

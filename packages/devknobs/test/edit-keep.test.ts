@@ -84,6 +84,34 @@ describe("kept edits as json", () => {
     expect(readKept({ edits: [] })).toEqual({ v: EDITS_VERSION, edits: [] });
   });
 
+  test("what an element is and where its value came from go through json, and items without them still read", () => {
+    const told: Edit = {
+      ...EVERY[0],
+      target: { ...EVERY[0].target, source: "src/Hero.tsx:42:7", component: "Hero", tag: "a", text: "Buy now", classes: "cta big", stable: "header a.cta", inlineStyle: true },
+      origin: { kind: "rule", selector: ".cta", value: "8px", sheet: "src/app.css" },
+    };
+    const { kept } = toKept([told]);
+    const { id: _id, ...saved } = told;
+    expect(readKept(JSON.parse(JSON.stringify(kept)))?.edits).toEqual([saved]);
+    for (const origin of [{ kind: "none" }, { kind: "inline", value: "1px" }, { kind: "inherited", selector: ".card", value: "red" }]) expect(readSavedEdit({ ...EVERY[0], origin })?.origin).toEqual(origin as Edit["origin"]);
+    const { id: _first, ...old } = EVERY[0];
+    expect(readSavedEdit(EVERY[0])).toEqual(old);
+  });
+
+  test("drops what an element is or where its value came from where it is not of its type, and cuts long text", () => {
+    const junk = {
+      ...EVERY[0],
+      target: { ...EVERY[0].target, component: 3, tag: ["a"], text: "x".repeat(500), classes: "", stable: "a".repeat(500), inlineStyle: "yes" },
+      origin: { kind: "rule", selector: 4, value: "8px" },
+    };
+    const read = readSavedEdit(junk);
+    expect(read).not.toBeNull();
+    expect(read?.target).toEqual({ selector: "a.cta", source: "src/Hero.tsx:42", rule: RULE, text: `${"x".repeat(39)}…` });
+    expect(read?.origin).toBeUndefined();
+    expect(readSavedEdit({ ...EVERY[0], origin: { kind: "eval", value: "x", selector: "y" } })?.origin).toBeUndefined();
+    expect(readSavedEdit({ ...EVERY[0], origin: { kind: "inline", value: "v".repeat(500) } })?.origin).toEqual({ kind: "inline", value: `${"v".repeat(199)}…` });
+  });
+
   test("keeps the first edits that fit in the caps, and says how many more there were", () => {
     const many = Array.from({ length: MAX_EDITS + 50 }, (_, at) => ({ ...EVERY[2], id: at + 1 }) as Edit);
     expect(toKept(many).kept.edits).toHaveLength(MAX_EDITS);
@@ -176,6 +204,24 @@ describe("edits made again", () => {
     // They are the log's as any: undo all puts the page back.
     replay.undoAll();
     expect(seen(again)).toBe(seen(fresh));
+  });
+
+  test("keep what each element was and where its value came from, as first recorded", () => {
+    const at = shop();
+    const list: SavedEdit[] = [
+      {
+        kind: "css-value",
+        target: { selector: "[data-cta]", tag: "a", text: "Buy", component: "Cta", inlineStyle: true },
+        property: "padding",
+        before: "8px",
+        after: "10px",
+        origin: { kind: "inline", value: "8px" },
+      },
+    ];
+    const result = replayEdits(createEditLog(), list, false, as(at.doc) as Document);
+    expect(result.skipped).toEqual([]);
+    expect(result.applied[0]?.target).toEqual({ selector: "[data-cta]", tag: "a", text: "Buy", component: "Cta", inlineStyle: true });
+    expect(result.applied[0]?.origin).toEqual({ kind: "inline", value: "8px" });
   });
 
   test("skip an edit whose value before the page no longer has, or whose element it no longer has, and go on", () => {

@@ -204,7 +204,7 @@ describe("a move as text", () => {
   test("asks the agent to move it, with the place as selectors and the source", () => {
     const prompt = promptText([move]);
     expect(prompt.startsWith(CHANGES_HEAD)).toBe(true);
-    expect(prompt).toContain("Source: src/Menu.tsx:12");
+    expect(prompt).toContain("1. Element `li.c` (src/Menu.tsx:12)");
     expect(prompt).toContain('move it: at the end of <ul class="menu"> -> before <li class="a"> in <ul class="menu"> (into `ul.menu`, before `li.a`)');
   });
 });

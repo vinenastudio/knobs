@@ -19,8 +19,13 @@
 import { successor } from "../edit/html";
 import { type Keeper, keeper } from "../edit/keep";
 import { type EditLog, edits } from "../edit/log";
+import { pageSettings } from "../edit/page";
+import type { PromptPage } from "../edit/text";
+import * as engine from "../engine";
+import { FORCING } from "../styles/force";
 import { type Copy, createChanges } from "./changes";
 import { copyText } from "./copytext";
+import { selectorOf } from "./cssedit";
 import { el } from "./dom";
 import { createDomEditor } from "./domedit";
 import { createDomTree, type DomTree, elementOf } from "./domtree";
@@ -106,6 +111,24 @@ export function createDollar(): { set(node: Node | null): void; release(): void 
   return { set, release };
 }
 
+/**
+ * What the page is like now, for the prompt: the address of the page the
+ * last edit was made on, the knobs that change its look, and the states
+ * forced on an element.
+ */
+export function pageNow(log: EditLog, page: Pick<StylesPage, "getState" | "force"> = { getState: engine.getState }): PromptPage {
+  const said: PromptPage = { settings: pageSettings(page.getState()) };
+  try {
+    const view = log.recorded().at(-1)?.view ?? window;
+    said.url = view.location.href;
+  } catch {
+    // A page of another origin keeps its address to itself.
+  }
+  const forced = (page.force ?? FORCING).state();
+  if (forced && forced.states.length > 0) said.forced = { selector: selectorOf(forced.element), states: forced.states };
+  return said;
+}
+
 export function createElementsView(context: StylesContext, parts: ElementsParts = {}): StylesView {
   const node = el("div", "elements");
   const dollar = createDollar();
@@ -145,7 +168,7 @@ export function createElementsView(context: StylesContext, parts: ElementsParts 
     parts.page,
   );
   const keep = parts.keep === undefined ? keeper() : parts.keep;
-  const changes = createChanges(log, copy, undefined, keep, context.diff ?? null);
+  const changes = createChanges(log, copy, undefined, keep, context.diff ?? null, () => pageNow(log, parts.page));
   const split = el("div", "dom-split");
   split.setAttribute("role", "separator");
   split.setAttribute("aria-orientation", "horizontal");

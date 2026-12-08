@@ -10,13 +10,13 @@
  * the page does, so only the user makes them again. After a restore that
  * missed some, one line says how many, until the next edit. It shows only while there is something to say. To use it:
  *
- *   const changes = createChanges(edits, copy, isMac(), keeper(), { get, set });
+ *   const changes = createChanges(edits, copy, isMac(), keeper(), { get, set }, () => ({ url: location.href }));
  *   view.append(changes.node); changes.destroy();
  */
 
 import { type Keeper, readSavedEdit, type SavedEdit } from "../edit/keep";
 import type { EditLog } from "../edit/log";
-import { changeCount, data, diffLines, diffText, netChanges, placeLine, promptText } from "../edit/text";
+import { changeCount, data, diffLines, diffText, netChanges, placeLine, type PromptPage, promptText } from "../edit/text";
 import { isMac } from "../engine/ua";
 import { button, el } from "./dom";
 import { comboLabel, withShift } from "./keys";
@@ -103,7 +103,10 @@ export interface DiffShown {
   set(open: boolean): void;
 }
 
-export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Keeper | null = null, diffShown: DiffShown | null = null): Changes {
+/** What the page is like now, for the prompt's page line. */
+export type ReadPage = () => PromptPage | null;
+
+export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Keeper | null = null, diffShown: DiffShown | null = null, page: ReadPage | null = null): Changes {
   const node = el("section", "changes");
   node.setAttribute("aria-label", "changes");
   const head = el("div", "changes-head");
@@ -173,7 +176,16 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
     );
   }
 
-  prompt.addEventListener("click", () => void copied(prompt, promptText(log.list())));
+  prompt.addEventListener("click", () => void copied(prompt, promptText(log.list(), readPage())));
+
+  /** What the page is like now, or nothing where that cannot be read. */
+  function readPage(): PromptPage | null {
+    try {
+      return page?.() ?? null;
+    } catch {
+      return null;
+    }
+  }
   diff.addEventListener("click", () => void copied(diff, diffText(log.list())));
   undoAll.addEventListener("click", () => log.undoAll());
 

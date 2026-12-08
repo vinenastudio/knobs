@@ -227,6 +227,12 @@ export function replayEdits(log: EditLog, list: readonly unknown[], hold = false
     } catch {
       change = REASONS.refused;
     }
+    if (typeof change !== "string") {
+      // What the element was, and where its value came from, as first recorded: the page now may have changed both.
+      const { selector: _selector, rule: _rule, source: _source, ...identity } = edit.target;
+      change.edit = { ...change.edit, target: { ...change.edit.target, ...identity } };
+      if (edit.origin) change.edit.origin = { ...edit.origin };
+    }
     const recorded = typeof change === "string" ? null : log.record(change);
     if (!recorded) {
       skipped.push({ edit, reason: typeof change === "string" ? change : REASONS.refused });

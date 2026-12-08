@@ -136,6 +136,24 @@ describe("the changes", () => {
     expect(copied[1]).toBe(diffText(log.list()));
   });
 
+  test("put what the page is like at the head of the prompt, and copy it without where that cannot be read", async () => {
+    let url = "https://site.test/";
+    changes = createChanges(log, (text) => copied.push(text) > 0, true, null, null, () => {
+      if (url === "") throw new Error("gone");
+      return { url, settings: ["scheme dark"], forced: { selector: "a.cta", states: ["hover"] } };
+    });
+    const node = fake(changes.node);
+    edit("color", "blue");
+    control(node, "copy prompt for agent").fire("click");
+    await Promise.resolve();
+    expect(copied[0]).toContain("\n\npage: https://site.test/ · scheme dark · forced :hover on #1\n\n1. ");
+    url = "";
+    jest.advanceTimersByTime(1200);
+    control(node, "copy prompt for agent").fire("click");
+    await Promise.resolve();
+    expect(copied[1]).toBe(promptText(log.list()));
+  });
+
   test("change nothing once gone, for a copy that answers after", async () => {
     let answer: (went: boolean) => void = () => undefined;
     changes = createChanges(log, () => new Promise<boolean>((resolve) => (answer = resolve)), true);

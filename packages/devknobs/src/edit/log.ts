@@ -30,8 +30,20 @@ export interface EditPlace {
 export interface EditTarget {
   /** A css selector that finds the element on the page. */
   selector: string;
-  /** Where the element is written, `file:line`, when grab's source lookup finds it. */
+  /** Where the element is written, `file:line:col` or `file:line`, when grab's source lookup finds it. */
   source?: string;
+  /** The component that rendered the element, by name, when grab finds it. */
+  component?: string;
+  /** The element's tag name, lower case. */
+  tag?: string;
+  /** The start of the element's text before the edit, its spaces made one, cut with an ellipsis. */
+  text?: string;
+  /** The element's class attribute before the edit, trimmed, cut with an ellipsis. */
+  classes?: string;
+  /** A selector that holds across renders, from an id, a test id, a label or classes. Left out where only `nth-child` steps find it. */
+  stable?: string;
+  /** The element had a `style` attribute of its own before the panel's first edit of it. */
+  inlineStyle?: boolean;
   /** The rule the edit is in. Left out for an edit of the element's own `style`. */
   rule?: {
     selectorText: string;
@@ -66,6 +78,35 @@ export interface Edit {
   from?: EditPlace;
   /** For a move: where it stands now. */
   to?: EditPlace;
+  /** For a css edit: the declaration that gave the element its value of the property just before the edit. */
+  origin?: EditOrigin;
+}
+
+/**
+ * Where an element's value of a property came from before an edit: a rule
+ * (its selector, value as written, and the file the stylesheet is from where
+ * that is known), its own `style`, a rule of an ancestor it inherits from, or
+ * none that sets it.
+ */
+export type EditOrigin =
+  | { kind: "rule"; selector: string; value: string; sheet?: string }
+  | { kind: "inline"; value: string }
+  | { kind: "inherited"; selector: string; value: string }
+  | { kind: "none" };
+
+/** The most characters of an element's text its target keeps. */
+export const TEXT_MAX = 40;
+
+/** The most characters of an element's tag, class attribute, component name or stable selector its target keeps. */
+export const NAME_MAX = 120;
+
+/** The most characters an origin's selector, value or file keeps. */
+export const ORIGIN_MAX = 200;
+
+/** A text cut to `max` characters, the last an ellipsis where it was longer. */
+export function cut(text: string, max: number): string {
+  const chars = [...text];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : text;
 }
 
 /** An edit and how it goes on and off the page. */
@@ -117,6 +158,7 @@ function copy(edit: Edit): Edit {
   const copied: Edit = { ...edit, target };
   if (edit.from) copied.from = { ...edit.from };
   if (edit.to) copied.to = { ...edit.to };
+  if (edit.origin) copied.origin = { ...edit.origin };
   return copied;
 }
 
