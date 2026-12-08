@@ -1,7 +1,8 @@
 # changelog
 
-## Unreleased
+## 0.7.8
 
+- with a device frame up, knobs no longer writes `inert` or an inline style on the page's own elements, it hides them with its own stylesheet, so React and other server-rendered pages no longer warn about a hydration mismatch. the frame has no `sandbox` attribute any more, so Chrome no longer warns that it can escape its sandboxing. scripts in the frame still cannot move the page away unless you clicked in it
 - in the styles view, up and down arrows in a value field change the number at the caret, as in the browser's devtools: 1 a step, 10 with shift, 0.1 with alt. the unit stays, and the page shows each step right away. enter keeps it, esc puts the value back
 - picking an element shows its line in the elements tree right away, even on the first pick, and the tree takes the focus, so the arrows walk it
 - the suggestions under a css field always show in full, above the field where there is no room under it
