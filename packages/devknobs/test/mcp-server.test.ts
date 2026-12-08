@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RETRY } from "../src/mcp/http";
@@ -34,9 +34,8 @@ interface Server {
   request: (id: number, method: string, params?: object) => Promise<Record<string, unknown>>;
 }
 
-function start(args: string[] = []): Server {
-  const cwd = mkdtempSync(join(home, "project-"));
-  const child = spawn("node", [join(built, "cli.js"), "mcp", ...args], { cwd, env: { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_PORT: String(port) } });
+function start(args: string[] = [], cwd = mkdtempSync(join(home, "project-")), env: Record<string, string> = {}): Server {
+  const child = spawn("node", [join(built, "cli.js"), "mcp", ...args], { cwd, env: { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_PORT: String(port), KNOBS_CHANNEL: "", ...env } });
   running.push(child);
   const seen: Record<string, unknown>[] = [];
   const waiting: (() => void)[] = [];
@@ -112,14 +111,15 @@ function exited(server: Server): Promise<number | null> {
 }
 
 describe("knobs mcp", () => {
-  test("initialize, tools, a POST that becomes a channel event, claim and done", async () => {
-    const server = start(["--origin", "http://localhost:3000"]);
+  test("initialize, tools, a POST that becomes a channel event with --channel, claim and done", async () => {
+    const server = start(["--origin", "http://localhost:3000", "--channel"]);
     const init = await initialize(server);
     const result = init.result as { protocolVersion: string; capabilities: unknown; serverInfo: { name: string }; instructions: string };
     expect(result.protocolVersion).toBe("2025-06-18");
     expect(result.capabilities).toEqual({ tools: {}, experimental: { "claude/channel": {} } });
     expect(result.serverInfo.name).toBe("knobs");
     expect(result.instructions).toContain("pending_items");
+    expect(result.instructions).toContain("<channel>");
 
     const tools = (await server.request(2, "tools/list")).result as { tools: { name: string }[] };
     expect(tools.tools.map((tool) => tool.name)).toEqual(["pending_items", "get_item", "mark_done", "serve_origin"]);
@@ -137,7 +137,8 @@ describe("knobs mcp", () => {
     expect(params.content).toContain("```text\npage: http://localhost:3000/pricing\n\nmake the heading bigger\nsrc/app/page.tsx:12\n```");
     const id = params.meta.item_id ?? "";
 
-    expect(textOf(await server.request(4, "tools/call", { name: "pending_items", arguments: {} }))).toContain(`${id} http://localhost:3000/pricing make the heading bigger`);
+    // The channel claimed it before it told the agent, so it is no longer pending, and get_item gives it again.
+    expect(textOf(await server.request(4, "tools/call", { name: "pending_items", arguments: {} }))).toBe("No pending items.");
     expect(textOf(await server.request(5, "tools/call", { name: "get_item", arguments: { id } }))).toBe(params.content);
     expect(textOf(await server.request(6, "tools/call", { name: "pending_items", arguments: {} }))).toBe("No pending items.");
     expect(textOf(await server.request(7, "tools/call", { name: "mark_done", arguments: { id, note: "done" } }))).toBe(`Done: ${id}.`);
@@ -162,11 +163,65 @@ describe("knobs mcp", () => {
     expect((await post("http://localhost:4000", "http://localhost:4000/", "x")).status).toBe(409);
     expect(textOf(await server.request(2, "tools/call", { name: "serve_origin", arguments: { origin: "http://localhost:4000/some/page" } }))).toContain("http://localhost:4000");
     expect((await post("http://localhost:4000", "http://localhost:4000/", "x")).status).toBe(200);
-    await server.next((message) => message.method === "notifications/claude/channel");
+    expect(textOf(await server.request(3, "tools/call", { name: "pending_items", arguments: {} }))).toContain("http://localhost:4000/ x");
     other.child.stdin.end();
     server.child.stdin.end();
     await Promise.all([exited(other), exited(server)]);
   });
+
+  test("two servers in one folder, no channel: one item, one taker", async () => {
+    const cwd = mkdtempSync(join(home, "project-"));
+    const first = start(["--origin", "http://localhost:3000"], cwd);
+    const init = await initialize(first);
+    expect((init.result as { capabilities: unknown }).capabilities).toEqual({ tools: {} });
+    expect((init.result as { instructions: string }).instructions).not.toContain("<channel>");
+    const second = start(["--origin", "http://localhost:3000"], cwd);
+    await initialize(second);
+    await hubUp();
+    expect((await post("http://localhost:3000", "http://localhost:3000/", "one taker")).status).toBe(200);
+    const listed = textOf(await first.request(2, "tools/call", { name: "pending_items", arguments: {} }));
+    const id = /(\d{13,}-[0-9a-f]{8}) http:\/\/localhost:3000\/ one taker/.exec(listed)?.[1] ?? "";
+    expect(id).not.toBe("");
+    const answers = await Promise.all([
+      first.request(3, "tools/call", { name: "get_item", arguments: { id } }),
+      second.request(3, "tools/call", { name: "get_item", arguments: { id } }),
+    ]);
+    const errors = answers.map((answer) => (answer.result as { isError?: boolean }).isError === true);
+    expect(errors.filter(Boolean)).toHaveLength(1);
+    const loser = errors[0] ? first : second;
+    const winner = errors[0] ? second : first;
+    expect(textOf(answers[errors[0] ? 0 : 1] ?? {})).toContain("claimed by another session");
+    expect(textOf(await winner.request(4, "tools/call", { name: "get_item", arguments: { id } }))).toContain("one taker");
+    expect(textOf(await loser.request(4, "tools/call", { name: "mark_done", arguments: { id } }))).toBe(`Done: ${id}.`);
+    await expect(first.next((message) => message.method === "notifications/claude/channel", 300)).rejects.toThrow();
+    await expect(second.next((message) => message.method === "notifications/claude/channel", 300)).rejects.toThrow();
+    const sessions = join(home, ".knobs", "sessions");
+    expect(statSync(sessions).mode & 0o777).toBe(0o700);
+    expect(statSync(join(sessions, `${first.child.pid}.json`)).mode & 0o777).toBe(0o600);
+    first.child.stdin.end();
+    second.child.stdin.end();
+    await Promise.all([exited(first), exited(second)]);
+  });
+
+  test("two channel servers in one folder: only the one the item was sent to claims it and tells its agent", async () => {
+    const cwd = mkdtempSync(join(home, "project-"));
+    const first = start(["--origin", "http://localhost:3000", "--channel"], cwd);
+    await initialize(first);
+    const second = start(["--origin", "http://localhost:3000"], cwd, { KNOBS_CHANNEL: "1" });
+    const init = await initialize(second);
+    expect((init.result as { capabilities: unknown }).capabilities).toEqual({ tools: {}, experimental: { "claude/channel": {} } });
+    await hubUp();
+    expect((await post("http://localhost:3000", "http://localhost:3000/", "to the newest")).status).toBe(200);
+    const event = await second.next((message) => message.method === "notifications/claude/channel");
+    const id = (event.params as { meta: Record<string, string> }).meta.item_id ?? "";
+    await expect(first.next((message) => message.method === "notifications/claude/channel", 2 * 2000 + 500)).rejects.toThrow();
+    const taken = await first.request(2, "tools/call", { name: "get_item", arguments: { id } });
+    expect((taken.result as { isError?: boolean }).isError).toBe(true);
+    expect(textOf(taken)).toContain("claimed by another session");
+    first.child.stdin.end();
+    second.child.stdin.end();
+    await Promise.all([exited(first), exited(second)]);
+  }, 15000);
 
   test("when the hub exits, another session takes the port over", async () => {
     const first = start(["--origin", "http://localhost:3000"]);

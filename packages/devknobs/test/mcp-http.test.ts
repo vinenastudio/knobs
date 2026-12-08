@@ -3,8 +3,8 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { allowedHost, allowedOrigin, EXTENSION_ID, extensionIds, MAX_BODY, startHub } from "../src/mcp/http";
+import { basename, join } from "node:path";
+import { allowedHost, allowedOrigin, EXTENSION_ID, extensionIds, MAX_BODY, MAX_TEXT, RATE, startHub } from "../src/mcp/http";
 import { inboxDir, pendingItems } from "../src/mcp/inbox";
 import { removeSession, route, type Session, saveSession, sessionsDir } from "../src/mcp/sessions";
 
@@ -36,11 +36,11 @@ afterEach(() => {
 });
 
 /** A session in its own folder, for a process that lives until the tests end. */
-function session(origins: string[], started = Date.now()): Session {
+function session(origins: string[], started = Date.now(), extensions: string[] = []): Session {
   const sleeper = spawn("sleep", ["60"], { stdio: "ignore" });
   sleepers.push(sleeper);
   const cwd = mkdtempSync(join(home, "project-"));
-  const one: Session = { pid: sleeper.pid ?? 0, cwd, inbox: inboxDir(cwd), origins, started };
+  const one: Session = { pid: sleeper.pid ?? 0, cwd, inbox: inboxDir(cwd), origins, extensions, started };
   saveSession(one);
   return one;
 }
@@ -69,8 +69,8 @@ const json = { "Content-Type": "application/json" };
 const item = (page: string, extra: object = {}): string => JSON.stringify({ type: "knobs.grab", page, text: "make it red", payload: { content: "make it red" }, ...extra });
 
 describe("route", () => {
-  const a: Session = { pid: 1, cwd: "/a", inbox: "", origins: ["http://localhost:3000"], started: 1 };
-  const b: Session = { pid: 2, cwd: "/b", inbox: "", origins: ["http://localhost:3000", "https://web.localhost"], started: 2 };
+  const a: Session = { pid: 1, cwd: "/a", inbox: "", origins: ["http://localhost:3000"], extensions: [], started: 1 };
+  const b: Session = { pid: 2, cwd: "/b", inbox: "", origins: ["http://localhost:3000", "https://web.localhost"], extensions: [], started: 2 };
   test("the newest session serving the origin, else the only one, else none", () => {
     expect(route([a, b], "http://localhost:3000")).toBe(b);
     expect(route([a, b], "https://web.localhost")).toBe(b);
@@ -127,13 +127,48 @@ describe("hub", () => {
     const b = session(["http://localhost:4000"], 2);
     const answer = await call("POST", "/items", { ...json, Origin: "http://localhost:4000" }, item("http://localhost:4000/pricing"));
     expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.body)).toEqual({ ok: true, session: { cwd: b.cwd } });
+    expect(JSON.parse(answer.body)).toEqual({ ok: true, session: { cwd: basename(b.cwd) } });
     expect(answer.headers["access-control-allow-origin"]).toBe("http://localhost:4000");
     expect(pendingItems(a.inbox)).toEqual([]);
     const [got] = pendingItems(b.inbox);
     expect(got?.page).toBe("http://localhost:4000/pricing");
     expect(got?.origin).toBe("http://localhost:4000");
     expect(got?.text).toBe("make it red");
+    expect(got?.to).toBe(b.pid);
+  });
+
+  test("a page cannot send for another origin; the extension can", async () => {
+    const one = session(["http://localhost:3000"]);
+    const spoof = await call("POST", "/items", { ...json, Origin: "http://localhost:4000" }, item("http://localhost:3000/"));
+    expect(spoof.status).toBe(400);
+    expect(JSON.parse(spoof.body)).toEqual({ error: "origin mismatch" });
+    const byBody = await call("POST", "/items", { ...json, Origin: "http://localhost:4000" }, item("http://localhost:4000/", { origin: "http://localhost:3000" }));
+    expect(byBody.status).toBe(400);
+    expect(pendingItems(one.inbox)).toEqual([]);
+    expect((await call("POST", "/items", { ...json, Origin: `chrome-extension://${EXTENSION_ID}` }, item("http://localhost:3000/"))).status).toBe(200);
+  });
+
+  test("an extension id is allowed while a live session names it", async () => {
+    const id = "bcdefghijklmnopabcdefghijklmnopa";
+    const ext = { ...json, Origin: `chrome-extension://${id}` };
+    expect((await call("POST", "/items", ext, item("http://localhost:3000/"))).status).toBe(403);
+    const one = session(["http://localhost:3000"], Date.now(), [id]);
+    expect((await call("POST", "/items", ext, item("http://localhost:3000/"))).status).toBe(200);
+    removeSession(one.pid);
+    expect((await call("POST", "/items", ext, item("http://localhost:3000/"))).status).toBe(403);
+  });
+
+  test("text over 32 KB is 413; more than 30 items a minute from one origin is 429", async () => {
+    const one = session(["http://localhost:7000"]);
+    const big = await call("POST", "/items", json, item("http://localhost:7000/", { text: "a".repeat(MAX_TEXT + 1) }));
+    expect(big.status).toBe(413);
+    expect(JSON.parse(big.body)).toEqual({ error: "too big" });
+    expect((await call("POST", "/items", json, item("http://localhost:7000/", { text: "a".repeat(MAX_TEXT) }))).status).toBe(200);
+    for (let i = 1; i < RATE; i += 1) expect((await call("POST", "/items", json, item("http://localhost:7000/"))).status).toBe(200);
+    const over = await call("POST", "/items", json, item("http://localhost:7000/"));
+    expect(over.status).toBe(429);
+    expect(pendingItems(one.inbox)).toHaveLength(RATE);
+    expect((await call("POST", "/items", json, item("http://localhost:7001/"))).status).toBe(200);
   });
 
   test("with no match, the only session gets it; with two, 409", async () => {
@@ -153,9 +188,9 @@ describe("hub", () => {
 
   test("a dead session is ignored and its file removed", async () => {
     const live = session(["http://localhost:3000"]);
-    saveSession({ pid: 2 ** 22 + 12345, cwd: home, inbox: "", origins: ["http://localhost:3000"], started: Date.now() + 1000 });
+    saveSession({ pid: 2 ** 22 + 12345, cwd: home, inbox: "", origins: ["http://localhost:3000"], extensions: [], started: Date.now() + 1000 });
     const answer = await call("POST", "/items", json, item("http://localhost:3000/"));
-    expect(JSON.parse(answer.body).session.cwd).toBe(live.cwd);
+    expect(JSON.parse(answer.body).session.cwd).toBe(basename(live.cwd));
     expect(readdirSync(sessionsDir())).toEqual([`${live.pid}.json`]);
     removeSession(live.pid);
   });

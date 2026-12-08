@@ -2,7 +2,9 @@
 /**
  * knobs' Claude Code hook: hands Claude the items the user sent from the page,
  * from the project's knobs inbox (the one `npx @vinena/knobs mcp` keeps).
- * Each item is claimed by an atomic rename into `taken/`, so it is given once.
+ * Each item is claimed by an atomic rename into `taken/`, so it is given once,
+ * and marked `claimedBy: "hook:<session id>"`, so the mcp server's `get_item`
+ * knows it was handed over here.
  *
  * - `prompt` (UserPromptSubmit) and `tool` (PostToolUse) print the new items
  *   as `additionalContext` and never wait.
@@ -15,6 +17,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -57,8 +60,15 @@ function readInput() {
   }
 }
 
-/** Claim every pending item, oldest first. None when the inbox is not there. */
-function claimAll(dir) {
+/** Write a file whole, only the user can read it: a temporary name in the same folder, then a rename. */
+function writeAtomic(dir, name, data) {
+  const tmp = join(dir, `.tmp-${randomBytes(6).toString('hex')}`);
+  writeFileSync(tmp, data, { mode: 0o600 });
+  renameSync(tmp, join(dir, name));
+}
+
+/** Claim every pending item for `by`, oldest first. None when the inbox is not there. */
+function claimAll(dir, by) {
   let names;
   try {
     names = readdirSync(dir);
@@ -72,7 +82,8 @@ function claimAll(dir) {
   if (ids.length === 0) {
     return [];
   }
-  mkdirSync(join(dir, 'taken'), { recursive: true });
+  mkdirSync(join(dir, 'taken'), { mode: 0o700, recursive: true });
+  chmodSync(join(dir, 'taken'), 0o700);
   const items = [];
   for (const id of ids) {
     const taken = join(dir, 'taken', `${id}.json`);
@@ -85,6 +96,7 @@ function claimAll(dir) {
     try {
       const item = JSON.parse(readFileSync(taken, 'utf8'));
       if (item && typeof item === 'object' && item.id === id) {
+        writeAtomic(join(dir, 'taken'), `${id}.json`, JSON.stringify({ ...item, claimedBy: by }));
         items.push(item);
       }
     } catch {
@@ -113,8 +125,8 @@ function render(items) {
   ].join('\n');
 }
 
-function context(dir, event) {
-  const items = claimAll(dir);
+function context(dir, event, by) {
+  const items = claimAll(dir, by);
   if (items.length > 0) {
     process.stdout.write(
       JSON.stringify({
@@ -128,7 +140,7 @@ function context(dir, event) {
   return 0;
 }
 
-function stop(dir) {
+function stop(dir, by) {
   try {
     readdirSync(dir);
   } catch {
@@ -137,7 +149,7 @@ function stop(dir) {
   const pidfile = join(dir, 'stop.pid');
   const token = `${process.pid}-${randomBytes(4).toString('hex')}`;
   const tmp = join(dir, `.tmp-${randomBytes(6).toString('hex')}`);
-  writeFileSync(tmp, token);
+  writeFileSync(tmp, token, { mode: 0o600 });
   renameSync(tmp, pidfile);
   const owns = () => {
     try {
@@ -172,7 +184,7 @@ function stop(dir) {
         finish(0);
         return;
       }
-      const items = claimAll(dir);
+      const items = claimAll(dir, by);
       if (items.length > 0) {
         finish(2, render(items));
       }
@@ -192,13 +204,14 @@ const input = readInput();
 const project =
   process.env.CLAUDE_PROJECT_DIR || (typeof input.cwd === 'string' && input.cwd) || process.cwd();
 const dir = inboxDir(project);
+const by = `hook:${typeof input.session_id === 'string' && input.session_id ? input.session_id : process.pid}`;
 
 if (mode === 'prompt') {
-  process.exitCode = context(dir, 'UserPromptSubmit');
+  process.exitCode = context(dir, 'UserPromptSubmit', by);
 } else if (mode === 'tool') {
-  process.exitCode = context(dir, 'PostToolUse');
+  process.exitCode = context(dir, 'PostToolUse', by);
 } else if (mode === 'stop') {
-  process.exitCode = await stop(dir);
+  process.exitCode = await stop(dir, by);
 } else {
   process.stderr.write('usage: knobs-hook.mjs prompt|tool|stop\n');
   process.exitCode = 1;

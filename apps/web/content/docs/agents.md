@@ -77,8 +77,9 @@ claude plugin install knobs@knobs
 
 its hooks give claude the new items on each prompt and after each tool call,
 and a background `Stop` hook wakes an idle session when an item comes. to get
-each item as a channel event too:
+each item as a channel event instead, turn channel mode on with
+`KNOBS_CHANNEL=1`:
 
 ```sh
-claude --dangerously-load-development-channels plugin:knobs@knobs
+KNOBS_CHANNEL=1 claude --dangerously-load-development-channels plugin:knobs@knobs
 ```

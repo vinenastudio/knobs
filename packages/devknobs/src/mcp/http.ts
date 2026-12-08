@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { basename } from "node:path";
 import process from "node:process";
 import { writeItem } from "./inbox";
-import { isLocalOrigin, liveSessions, originOf, route } from "./sessions";
+import { EXTENSION_ID_PATTERN, isLocalOrigin, liveSessions, originOf, route } from "./sessions";
 
 /** The hub's port, unless `KNOBS_PORT` says another. */
 export const DEFAULT_PORT = 47816;
@@ -19,6 +19,13 @@ export const EXTENSION_ID = "cpdmafeojnbdnnhldafobkaajiemcidj";
 /** The most a request body may hold, in bytes. */
 export const MAX_BODY = 256 * 1024;
 
+/** The most an item's text may hold, in bytes. */
+export const MAX_TEXT = 32 * 1024;
+
+/** How many items one origin may send in `RATE_WINDOW` ms. */
+export const RATE = 30;
+export const RATE_WINDOW = 60_000;
+
 /** How long a process that is not the hub waits before it tries the port again, in ms. */
 export const RETRY = 3000;
 
@@ -28,13 +35,17 @@ export function hubPort(env: NodeJS.ProcessEnv = process.env): number {
   return Number.isInteger(port) && port > 0 && port < 65536 ? port : DEFAULT_PORT;
 }
 
-/** The extension ids allowed to send: knobs' own and those in `KNOBS_EXTENSION_IDS`, a comma list. */
-export function extensionIds(env: NodeJS.ProcessEnv = process.env): Set<string> {
-  const extra = (env.KNOBS_EXTENSION_IDS ?? "")
+/** The extension ids in `KNOBS_EXTENSION_IDS`, a comma list. */
+export function extraExtensionIds(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env.KNOBS_EXTENSION_IDS ?? "")
     .split(",")
     .map((id) => id.trim())
-    .filter((id) => /^[a-p]{32}$/.test(id));
-  return new Set([EXTENSION_ID, ...extra]);
+    .filter((id) => EXTENSION_ID_PATTERN.test(id));
+}
+
+/** The extension ids allowed to send: knobs' own and those in `KNOBS_EXTENSION_IDS`. */
+export function extensionIds(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  return new Set([EXTENSION_ID, ...extraExtensionIds(env)]);
 }
 
 /** Whether a request's `Origin` may reach the hub: none, one of the extensions, or a page on this machine. */
@@ -92,14 +103,34 @@ export function parseItem(raw: string, requestOrigin: string | undefined): { ori
   const content: unknown = typeof payload === "object" && payload !== null ? Reflect.get(payload, "content") : undefined;
   const text = typeof rawText === "string" ? rawText : typeof content === "string" ? content : "";
   if (text.trim() === "") return "no text";
+  if (Buffer.byteLength(text, "utf8") > MAX_TEXT) return "too big";
   return { origin, page: page ?? origin, text, payload };
 }
 
 /** The hub's request handler. */
 export function handler(port: number, env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = () => {}) {
-  const extensions = extensionIds(env);
+  const own = extensionIds(env);
+  const sent = new Map<string, number[]>();
+  /** Whether one more item from this origin fits under `RATE`; counts it where it does. */
+  const take = (key: string): boolean => {
+    const now = Date.now();
+    const recent = (sent.get(key) ?? []).filter((at) => now - at < RATE_WINDOW);
+    for (const [other, times] of sent) {
+      if (other !== key && times.every((at) => now - at >= RATE_WINDOW)) sent.delete(other);
+    }
+    if (recent.length >= RATE) {
+      sent.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    sent.set(key, recent);
+    return true;
+  };
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const origin = req.headers.origin;
+    const fromExtension = origin?.startsWith("chrome-extension://") ?? false;
+    // Any live session may let more extensions send, from its own KNOBS_EXTENSION_IDS.
+    const extensions = fromExtension ? new Set([...own, ...liveSessions().flatMap((session) => session.extensions)]) : own;
     if (!allowedHost(req.headers.host, port) || !allowedOrigin(origin, extensions)) {
       send(res, 403, { error: "forbidden" });
       return;
@@ -140,7 +171,12 @@ export function handler(port: number, env: NodeJS.ProcessEnv = process.env, log:
     }
     const item = parseItem(raw, origin);
     if (typeof item === "string") {
-      send(res, 400, { error: item }, cors);
+      send(res, item === "too big" ? 413 : 400, { error: item }, cors);
+      return;
+    }
+    // A page speaks only for itself; the extension sends for the page it runs on.
+    if (origin !== undefined && !fromExtension && item.origin !== origin) {
+      send(res, 400, { error: "origin mismatch" }, cors);
       return;
     }
     const session = route(liveSessions(), item.origin);
@@ -148,9 +184,13 @@ export function handler(port: number, env: NodeJS.ProcessEnv = process.env, log:
       send(res, 409, { error: "no session" }, cors);
       return;
     }
-    const written = writeItem(session.inbox, { type: "knobs.grab", ...item });
+    if (!take(origin ?? item.origin)) {
+      send(res, 429, { error: "too many" }, cors);
+      return;
+    }
+    const written = writeItem(session.inbox, { type: "knobs.grab", ...item, to: session.pid });
     log(`item ${written.id} from ${item.origin} to ${session.cwd}`);
-    send(res, 200, { ok: true, session: { cwd: session.cwd } }, cors);
+    send(res, 200, { ok: true, session: { cwd: basename(session.cwd) } }, cors);
   };
 }
 

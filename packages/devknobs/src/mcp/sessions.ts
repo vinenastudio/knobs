@@ -1,13 +1,13 @@
 /**
  * The agents' sessions running now: one `knobs mcp` process each, a file
  * `~/.knobs/sessions/<pid>.json` that says which folder it works in and which
- * page origins it serves. The hub reads them to route what a page sends.
+ * page origins it serves. The hub reads them to route what a page sends, and
+ * lets the extensions any of them names send.
  */
-import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { inboxDir, knobsHome } from "./inbox";
+import { inboxDir, knobsHome, privateDirs, writeAtomic } from "./inbox";
 
 export interface Session {
   pid: number;
@@ -15,11 +15,16 @@ export interface Session {
   inbox: string;
   /** Page origins, such as `http://localhost:3000`. */
   origins: string[];
+  /** The ids of more extensions it lets send, from its `KNOBS_EXTENSION_IDS`. */
+  extensions: string[];
   /** When it started, in ms since the epoch. */
   started: number;
 }
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/;
+
+/** A Chrome extension id. */
+export const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
 
 /** Where the session files are. */
 export function sessionsDir(): string {
@@ -50,10 +55,8 @@ export function isLocalOrigin(origin: string): boolean {
 /** Write a session's file whole. */
 export function saveSession(session: Session): void {
   const dir = sessionsDir();
-  mkdirSync(dir, { recursive: true });
-  const tmp = join(dir, `.tmp-${randomBytes(6).toString("hex")}`);
-  writeFileSync(tmp, JSON.stringify(session));
-  renameSync(tmp, join(dir, `${session.pid}.json`));
+  privateDirs(knobsHome(), dir);
+  writeAtomic(dir, `${session.pid}.json`, JSON.stringify(session));
 }
 
 /** Remove a session's file. */
@@ -79,6 +82,7 @@ function readSession(file: string): Session | null {
     const cwd: unknown = Reflect.get(raw, "cwd");
     const origins: unknown = Reflect.get(raw, "origins");
     const started: unknown = Reflect.get(raw, "started");
+    const extensions: unknown = Reflect.get(raw, "extensions");
     if (!Number.isInteger(pid) || typeof cwd !== "string" || !Array.isArray(origins)) return null;
     return {
       pid: pid as number,
@@ -86,6 +90,7 @@ function readSession(file: string): Session | null {
       // From the folder, not the file, so a session file cannot point the hub elsewhere.
       inbox: inboxDir(cwd),
       origins: origins.filter((origin): origin is string => typeof origin === "string"),
+      extensions: Array.isArray(extensions) ? extensions.filter((id): id is string => typeof id === "string" && EXTENSION_ID_PATTERN.test(id)) : [],
       started: typeof started === "number" ? started : 0,
     };
   } catch {

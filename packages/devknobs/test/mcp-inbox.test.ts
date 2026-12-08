@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claimItem, inboxDir, isItemId, KEEP, markDone, pendingItems, prune, writeItem } from "../src/mcp/inbox";
@@ -42,11 +42,12 @@ describe("items", () => {
     expect(readdirSync(dir).filter((name) => name.startsWith(".tmp-"))).toEqual([]);
     expect(pendingItems(dir).map((one) => one.id)).toEqual([item.id]);
 
-    const claimed = claimItem(dir, item.id);
-    expect(claimed?.text).toBe(grab.text);
+    const claimed = claimItem(dir, item.id, 1);
+    expect(claimed?.item.text).toBe(grab.text);
+    expect(claimed?.mine).toBe(true);
     expect(pendingItems(dir)).toEqual([]);
-    expect(existsSync(join(dir, "taken", `${item.id}.json`))).toBe(true);
-    expect(claimItem(dir, item.id)?.id).toBe(item.id);
+    expect(JSON.parse(readFileSync(join(dir, "taken", `${item.id}.json`), "utf8")).claimedBy).toBe(1);
+    expect(claimItem(dir, item.id, 1)).toMatchObject({ item: { id: item.id }, mine: true });
 
     expect(markDone(dir, item.id, "done it")).toBe(true);
     expect(existsSync(join(dir, "taken", `${item.id}.json`))).toBe(false);
@@ -56,12 +57,38 @@ describe("items", () => {
     expect(markDone(dir, item.id)).toBe(false);
   });
 
-  test("two claims of one item: one rename wins, both read it", () => {
+  test("two claimers of one item: one rename wins, the other is told it is not theirs", () => {
     const dir = inboxDir(mkdtempSync(join(home, "p-")));
     const item = writeItem(dir, grab);
-    expect(claimItem(dir, item.id)?.id).toBe(item.id);
-    expect(claimItem(dir, item.id)?.id).toBe(item.id);
+    expect(claimItem(dir, item.id, 1)?.mine).toBe(true);
+    expect(claimItem(dir, item.id, 2)).toMatchObject({ item: { id: item.id, claimedBy: 1 }, mine: false });
+    expect(claimItem(dir, item.id, "hook:abc")?.mine).toBe(false);
     expect(readdirSync(join(dir, "taken"))).toEqual([`${item.id}.json`]);
+  });
+
+  test("a claim whose taker is gone is taken over; a hook's claim never is", () => {
+    const dir = inboxDir(mkdtempSync(join(home, "p-")));
+    const item = writeItem(dir, grab);
+    claimItem(dir, item.id, 1);
+    expect(claimItem(dir, item.id, 2, (by) => by === 1)).toMatchObject({ item: { claimedBy: 2 }, mine: true });
+    const hooked = writeItem(dir, grab);
+    claimItem(dir, hooked.id, "hook:abc");
+    expect(claimItem(dir, hooked.id, 2, (by) => typeof by === "number")?.mine).toBe(false);
+  });
+
+  test("folders are 0700 and files 0600, even folders made before", () => {
+    mkdirSync(join(home, ".knobs"), { recursive: true, mode: 0o755 });
+    chmodSync(join(home, ".knobs"), 0o755);
+    const dir = inboxDir(mkdtempSync(join(home, "p-")));
+    const item = writeItem(dir, grab);
+    for (const folder of [join(home, ".knobs"), join(home, ".knobs", "inbox"), dir, join(dir, "taken"), join(dir, "done")]) {
+      expect(statSync(folder).mode & 0o777).toBe(0o700);
+    }
+    expect(statSync(join(dir, `${item.id}.json`)).mode & 0o777).toBe(0o600);
+    claimItem(dir, item.id, 1);
+    expect(statSync(join(dir, "taken", `${item.id}.json`)).mode & 0o777).toBe(0o600);
+    markDone(dir, item.id);
+    expect(statSync(join(dir, "done", `${item.id}.json`)).mode & 0o777).toBe(0o600);
   });
 
   test("an unclaimed item can be marked done", () => {
@@ -75,7 +102,7 @@ describe("items", () => {
     const dir = inboxDir(mkdtempSync(join(home, "p-")));
     for (const id of ["../x", "1-2", "", "1796756206631-e50a203b/../../x"]) {
       expect(isItemId(id)).toBe(false);
-      expect(claimItem(dir, id)).toBeNull();
+      expect(claimItem(dir, id, 1)).toBeNull();
       expect(markDone(dir, id)).toBe(false);
     }
   });
@@ -85,7 +112,7 @@ describe("items", () => {
     const now = Date.now();
     const old = writeItem(dir, grab, now - KEEP - 1000);
     const taken = writeItem(dir, grab, now - KEEP - 2000);
-    claimItem(dir, taken.id);
+    claimItem(dir, taken.id, 1);
     const fresh = writeItem(dir, grab, now);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, ".tmp-leftover"), "{");

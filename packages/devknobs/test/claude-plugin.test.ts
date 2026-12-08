@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claimItem, inboxDir, markDone, writeItem } from "../src/mcp/inbox";
@@ -63,7 +63,7 @@ describe("the knobs hook", () => {
   test("prompt claims the new items and prints them as additionalContext", async () => {
     const cwd = project();
     const id = drop(cwd, "make the ```button``` blue");
-    const { code, stdout } = await hook("prompt", { hook_event_name: "UserPromptSubmit", cwd, prompt: "hi" }).done;
+    const { code, stdout } = await hook("prompt", { hook_event_name: "UserPromptSubmit", session_id: "s-1", cwd, prompt: "hi" }).done;
     expect(code).toBe(0);
     const out = JSON.parse(stdout);
     expect(out.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
@@ -81,8 +81,11 @@ describe("the knobs hook", () => {
     expect(again.code).toBe(0);
     expect(again.stdout).toBe("");
 
-    // The mcp server's tools still find the item the hook claimed.
-    expect(claimItem(dir, id)?.text).toBe("make the ```button``` blue");
+    // The hook's claim is marked, so get_item tells another session it is taken; mark_done still closes it.
+    expect(JSON.parse(readFileSync(join(dir, "taken", `${id}.json`), "utf8")).claimedBy).toBe("hook:s-1");
+    expect(statSync(join(dir, "taken")).mode & 0o777).toBe(0o700);
+    expect(statSync(join(dir, "taken", `${id}.json`)).mode & 0o777).toBe(0o600);
+    expect(claimItem(dir, id, 1)).toMatchObject({ item: { text: "make the ```button``` blue" }, mine: false });
     expect(markDone(dir, id, "blue now")).toBe(true);
   });
 
@@ -117,6 +120,7 @@ describe("the knobs hook", () => {
     mkdirSync(dir, { recursive: true });
     const run = hook("stop", { hook_event_name: "Stop", cwd }, { KNOBS_STOP_WAIT_MS: "20000" });
     await until(() => existsSync(join(dir, "stop.pid")));
+    expect(statSync(join(dir, "stop.pid")).mode & 0o777).toBe(0o600);
     await Bun.sleep(100);
     const id = drop(cwd, "fix the header");
     const { code, stderr, stdout } = await run.done;
@@ -125,7 +129,7 @@ describe("the knobs hook", () => {
     expect(stderr).toContain(`id: ${id}`);
     expect(stderr).toContain("fix the header");
     expect(stderr).toContain("call the knobs mark_done tool");
-    expect(existsSync(join(dir, "taken", `${id}.json`))).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "taken", `${id}.json`), "utf8")).claimedBy).toBe(`hook:${run.child.pid}`);
   });
 
   test("an older stop watcher exits 0 when a newer one starts; the newer gets the item", async () => {

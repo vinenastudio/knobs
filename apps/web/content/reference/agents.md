@@ -118,11 +118,14 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
 ```
 
 - the inbox is `~/.knobs/inbox/<id>/`, where the id is a short hash of the
-  project's folder. each item is one json file. a claimed item moves to
-  `taken/`, a done one to `done/`. items older than 7 days are removed when a
-  server starts.
-- each running server writes `~/.knobs/sessions/<pid>.json` with its folder
-  and the page origins it serves, and removes it when it exits.
+  project's folder. each item is one json file, with `to`, the pid of the
+  server it was sent to. a claimed item moves to `taken/` with `claimedBy`, the
+  pid of the server that claimed it, and a done one to `done/`. items older
+  than 7 days are removed when a server starts. the folders under `~/.knobs`
+  are the user's only (0700), and so are the files (0600).
+- each running server writes `~/.knobs/sessions/<pid>.json` with its folder,
+  the page origins it serves and the extension ids in its
+  `KNOBS_EXTENSION_IDS`, and removes it when it exits.
 - the origins a server serves come from `--origin <url>` (repeat it),
   `KNOBS_ORIGINS` (a comma list) and the `serve_origin` tool.
 - one server at a time listens on `http://127.0.0.1:47816` (`KNOBS_PORT` to
@@ -131,19 +134,32 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
 - `POST /items` with `{ "type": "knobs.grab", "origin", "page", "text", "payload" }`
   as json puts an item in the inbox of the server that serves the page's
   origin, or of the only server running. with none that fits it answers 409
-  `{ "error": "no session" }`, else `{ "ok": true, "session": { "cwd" } }`.
-  `GET /sessions` lists each server's folder name and origins.
+  `{ "error": "no session" }`, else `{ "ok": true, "session": { "cwd" } }`,
+  where `cwd` is the folder's name only. `GET /sessions` lists each server's
+  folder name and origins.
 - it answers only requests to `127.0.0.1:<port>` or `localhost:<port>`, from
   pages on localhost, 127.0.0.1, `[::1]` or a `.localhost` name, from the
-  knobs extension (more extension ids in `KNOBS_EXTENSION_IDS`), or from no
-  page at all. a body is json and at most 256 KB.
+  knobs extension (more extension ids in `KNOBS_EXTENSION_IDS` of any running
+  server), or from no page at all. a page sends only for itself: a body whose
+  origin is not the request's `Origin` gets 400 `{ "error": "origin mismatch" }`.
+  a body is json and at most 256 KB, and its text at most 32 KB (413
+  `{ "error": "too big" }`). one origin sends at most 30 items a minute (429).
+- it is for a machine with one user. any process on it can post to the port,
+  so other users of the same machine could send items to your agent.
 
 the agent gets four tools: `pending_items` lists the items nobody has claimed,
 `get_item` claims one and gives its full text, `mark_done` closes it with an
-optional note, and `serve_origin` adds an origin. the item text is fenced and
-marked as data from a web page, not instructions. in claude code each new item
-also arrives as a channel event (`notifications/claude/channel`) when the
-server is loaded as a channel.
+optional note, and `serve_origin` adds an origin. an item has one taker: with
+two servers in one folder, `get_item` on an item the other claimed (or that a
+plugin hook handed over) is an error, "claimed by another session", and
+`mark_done` still closes it. the item text is fenced and marked as data from a
+web page, not instructions.
+
+with `--channel` (or `KNOBS_CHANNEL=1`), the server is a claude code channel:
+it declares the `claude/channel` capability, claims each new item sent to it
+(or to a server that has exited) and sends it as a channel event
+(`notifications/claude/channel`). without it there are no channel events, and
+the items come through `pending_items` or the plugin's hooks.
 
 ## the claude code plugin
 
@@ -159,8 +175,8 @@ claude plugin install knobs@knobs
 - the plugin's mcp server is `npx -y @vinena/knobs@latest mcp`, run for the
   project claude code has open (`CLAUDE_PROJECT_DIR`).
 - three hooks read the same inbox. each claims an item by moving it to
-  `taken/`, so an item is given once, and `get_item` and `mark_done` still
-  work on it.
+  `taken/` with `claimedBy` set to `hook:<session id>`, so an item is given
+  once, and `mark_done` still works on it.
 - on each prompt (`UserPromptSubmit`) and after each tool call
   (`PostToolUse`), the new items go into claude's context, fenced as data,
   with the line to make the change now and call `mark_done` with the id.
@@ -170,8 +186,9 @@ claude plugin install knobs@knobs
   one watcher waits per project: a newer one takes over and the older exits.
   after two hours it stops, and the next prompt picks the items up.
 - the power path is the knobs mcp as a channel, so each item arrives as a
-  `<channel>` event:
+  `<channel>` event. the plugin's `.mcp.json` passes `KNOBS_CHANNEL` from the
+  shell to its server, so set it where you start claude:
 
 ```sh
-claude --dangerously-load-development-channels plugin:knobs@knobs
+KNOBS_CHANNEL=1 claude --dangerously-load-development-channels plugin:knobs@knobs
 ```

@@ -2,10 +2,11 @@
  * The inbox of one project: what the page sent for the agent working in it,
  * one JSON file per item under `~/.knobs/inbox/<id>/`. A new item is written
  * to a temporary name and renamed in, so a reader never sees half of one. An
- * agent claims it by renaming it into `taken/`, and it ends in `done/`.
+ * agent claims it by renaming it into `taken/`, and it ends in `done/`. The
+ * folders are the user's own (0700), and so are the files (0600).
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
@@ -23,6 +24,10 @@ export interface Item {
   payload: unknown;
   /** When the inbox got it, in ms since the epoch. */
   received: number;
+  /** The pid of the session the hub sent it to. */
+  to?: number;
+  /** Who claimed it: a session's pid, or `hook:<session id>` for the Claude Code plugin's hook. */
+  claimedBy?: number | string;
   /** When it was marked done, and the agent's note. */
   done?: number;
   note?: string;
@@ -55,21 +60,28 @@ export function isItemId(id: unknown): id is string {
   return typeof id === "string" && ID.test(id);
 }
 
-/** Make the inbox and its two folders. */
-export function ensureInbox(dir: string): void {
-  mkdirSync(join(dir, "taken"), { recursive: true });
-  mkdirSync(join(dir, "done"), { recursive: true });
+/** Make folders only the user can open, and make those already there so. */
+export function privateDirs(...dirs: string[]): void {
+  for (const dir of dirs) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(dir, 0o700);
+  }
 }
 
-/** Write a file whole: a temporary name in the same folder, then a rename. */
-function writeAtomic(dir: string, name: string, data: string): void {
+/** Make the inbox and its two folders, and `~/.knobs` and `~/.knobs/inbox` above them. */
+export function ensureInbox(dir: string): void {
+  privateDirs(knobsHome(), join(knobsHome(), "inbox"), dir, join(dir, "taken"), join(dir, "done"));
+}
+
+/** Write a file whole, only the user can read it: a temporary name in the same folder, then a rename. */
+export function writeAtomic(dir: string, name: string, data: string): void {
   const tmp = join(dir, `.tmp-${randomBytes(6).toString("hex")}`);
-  writeFileSync(tmp, data);
+  writeFileSync(tmp, data, { mode: 0o600 });
   renameSync(tmp, join(dir, name));
 }
 
 /** Put an item in an inbox, and give it with its new id. */
-export function writeItem(dir: string, item: Omit<Item, "id" | "received">, now = Date.now()): Item {
+export function writeItem(dir: string, item: Omit<Item, "id" | "received" | "claimedBy">, now = Date.now()): Item {
   ensureInbox(dir);
   const full: Item = { ...item, id: `${now}-${randomBytes(4).toString("hex")}`, received: now };
   writeAtomic(dir, `${full.id}.json`, JSON.stringify(full));
@@ -108,19 +120,36 @@ export function pendingItems(dir: string): Item[] {
     .filter((item): item is Item => item !== null);
 }
 
+/** A claimed item, and whether it is the claimer's own. */
+export interface Claim {
+  item: Item;
+  mine: boolean;
+}
+
 /**
- * Claim an item: move it into `taken/` and give it. One that is already
- * taken is given again, so an agent can read it twice. Null for none.
+ * Claim an item for `by`: move it into `taken/` and write `claimedBy` in it.
+ * The rename decides, so of two claimers one gets it. One already taken is
+ * given again with `mine` true where `by` took it, so an agent can read it
+ * twice, or where `gone` says its taker no longer runs, and then `by` takes
+ * it over. Null for none.
  */
-export function claimItem(dir: string, id: string): Item | null {
+export function claimItem(dir: string, id: string, by: number | string, gone: (claimedBy: Item["claimedBy"]) => boolean = () => false): Claim | null {
   if (!isItemId(id)) return null;
   const taken = join(dir, "taken", `${id}.json`);
+  let won = false;
   try {
     renameSync(join(dir, `${id}.json`), taken);
+    won = true;
   } catch {
     // Taken already, by this agent or another, or not there at all.
   }
-  return readItem(taken);
+  const item = readItem(taken);
+  if (!item) return null;
+  if (!won && item.claimedBy === by) return { item, mine: true };
+  if (!won && (item.claimedBy === undefined || !gone(item.claimedBy))) return { item, mine: false };
+  const claimed: Item = { ...item, claimedBy: by };
+  writeAtomic(join(dir, "taken"), `${id}.json`, JSON.stringify(claimed));
+  return { item: claimed, mine: true };
 }
 
 /** Move an item, claimed or not, into `done/` with a note. False where there is no such item. */
