@@ -534,8 +534,8 @@ once its app's router moved.
 
 turning the switch off forgets the page's saved edits, ends the line and
 drops the edits that wait; it leaves the ones on the page. the switch is on
-for a page while it saves edits, in every tab. edits saved by a knobs build
-from before the switch came back do not turn it on: they are forgotten.
+for a page while it saves edits, in every tab. edits saved by an older knobs
+build turn it on too, and are offered after a reload like any others.
 
 a page saves its first 200 edits, up to 256 KB of json; later ones are not
 saved. edits are saved for 20 pages at most: the page saved longest ago is

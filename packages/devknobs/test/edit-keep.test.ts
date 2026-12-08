@@ -365,14 +365,11 @@ describe("the keeper", () => {
     keep.stop();
   });
 
-  test("edits a build saved with no switch, an older version, turn nothing on: none is offered, and they are forgotten", () => {
+  test("edits an older version saved turn the switch on and are offered after a reload", () => {
     const store = memoryStore({ v: 1, edits: [change("a").edit, change("b").edit], at: 5 });
-    const log = createEditLog();
-    const keep = createKeeper({ log, store, view: VIEW, settled: async () => undefined });
-    expect([keep.on(), keep.offered()]).toEqual([false, 0]);
-    expect(store.value).toBeNull();
-    log.record(change("c"));
-    expect(store.saved).toEqual([null]);
+    const keep = createKeeper({ log: createEditLog(), store, view: VIEW, settled: async () => undefined });
+    expect([keep.on(), keep.offered()]).toEqual([true, 2]);
+    expect(store.saved).toEqual([]);
     keep.stop();
   });
 

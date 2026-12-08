@@ -32,7 +32,7 @@
 
 import { realNow } from "../engine/clock";
 import { webStorage } from "../engine/fresh";
-import { newer, stamped, versionOf } from "../engine/stored";
+import { newer, stamped } from "../engine/stored";
 import { itemKeys, readItem, removeItem, sameItem, writeItem } from "../engine/storekeys";
 import { type Edit, type EditKind, type EditLog, type EditPlace, edits } from "./log";
 import { riskyEdit } from "./risk";
@@ -63,9 +63,7 @@ export const EDITS_KEY = "knobs:edits:";
 
 /**
  * The version `EDITS_KEY` keeps. Bump it with a new shape, see stored.ts.
- * Version 2 is written only while the keep switch is on. One of version 1
- * with edits may be from a build that saved them with the switch off, so it
- * reads as off and is forgotten; one with none was the switch on.
+ * A page keeps one only while its keep switch is on, at any version.
  */
 export const EDITS_VERSION = 2;
 
@@ -163,10 +161,9 @@ export function readKept(value: unknown): KeptEdits | null {
   return { v: EDITS_VERSION, edits: list };
 }
 
-/** Whether a stored value says the keep switch is on: one `readKept` reads, written at this version, or of an older one with no edits. */
+/** Whether a stored value says the keep switch is on: one `readKept` reads, at any version. */
 export function keptOn(value: unknown): boolean {
-  const read = readKept(value);
-  return read !== null && (versionOf(value) === EDITS_VERSION || read.edits.length === 0);
+  return readKept(value) !== null;
 }
 
 /**
@@ -563,8 +560,6 @@ export function createKeeper(options: KeeperOptions): Keeper {
     const saved = readKept(value)?.edits ?? [];
     const wasOn = on;
     on = keptOn(value);
-    // Saved by a build that saved with the switch off: it says nothing of the switch, and is forgotten.
-    if (!on && saved.length > 0) put(null);
     if (!known) {
       known = true;
       // Edits made before the store was known are the page's set now; else what it saved is offered, unless it is in force already.
