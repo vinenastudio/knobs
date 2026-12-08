@@ -824,7 +824,7 @@ describe("the frame over the page", () => {
     expect([main, portal].map(snapshot)).toEqual(before);
     expect(snapshot(later)).toEqual(snapshot(new FakeElement()));
     expect(widthStyle()?.textContent).toContain(
-      "body>:not([data-knobs],[data-devknobs]){content-visibility:hidden!important;pointer-events:none!important;interactivity:inert!important}",
+      "body>:not([data-knobs],[data-devknobs]){content-visibility:hidden!important;visibility:hidden!important;pointer-events:none!important;interactivity:inert!important}",
     );
     reset();
     expect(widthStyle()).toBeUndefined();
@@ -854,7 +854,7 @@ describe("the frame over the page", () => {
     expect(blurred).toEqual(["INPUT"]);
   });
 
-  test("where css cannot make the page inert, takes the focus off a page node as it takes it, and leaves knobs' own", () => {
+  test("where css cannot make the page inert, hands a page node's focus to the frame as it takes it, and leaves knobs' own", () => {
     const listeners = new Map<string, EventListener>();
     Object.assign(document, {
       addEventListener: (type: string, listener: EventListener, capture?: boolean) => {
@@ -881,9 +881,13 @@ describe("the frame over the page", () => {
     const focusin = (path: FakeElement[]) =>
       listeners.get("focusin")?.(Object.assign(new Event("focusin"), { composedPath: () => path }));
     apply(VIEWPORT);
+    const focused: string[] = [];
+    const frame = frameElement();
+    Object.assign(frame, { focus: () => focused.push(frame.tagName) });
     focusin([skip, body]);
     focusin([field, panel, body]);
-    expect(blurred).toEqual(["A"]);
+    expect(focused).toEqual(["IFRAME"]);
+    expect(blurred).toEqual([]);
     reset();
     expect(listeners.has("focusin")).toBe(false);
     inert = true;

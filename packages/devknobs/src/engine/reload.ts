@@ -92,6 +92,17 @@ export function navigationOf(view: Window): EventTarget | null {
   return isTarget(navigation) ? navigation : null;
 }
 
+/** Does the navigation `event` take the page to another document? A move inside it or a download does not. */
+export function leavesDocument(event: Event): boolean {
+  const destination: unknown = Reflect.get(event, "destination");
+  const same =
+    typeof destination === "object" &&
+    destination !== null &&
+    Reflect.get(destination, "sameDocument") === true;
+  // A `download` link's request is its file name, empty where it has none.
+  return !same && typeof Reflect.get(event, "downloadRequest") !== "string";
+}
+
 /**
  * Hear the frame's page leave: for another document, which a reload would
  * cancel, and as it hides for the next one. Each page has its own window, so
@@ -125,14 +136,7 @@ function unlisten(view: Window): void {
  * or a download stays.
  */
 function onNavigate(event: Event): void {
-  const destination: unknown = Reflect.get(event, "destination");
-  const same =
-    typeof destination === "object" &&
-    destination !== null &&
-    Reflect.get(destination, "sameDocument") === true;
-  // A `download` link's request is its file name, empty where it has none.
-  if (same || typeof Reflect.get(event, "downloadRequest") === "string") return;
-  onLeave();
+  if (leavesDocument(event)) onLeave();
 }
 
 /** Without the navigation api, `beforeunload` says the page is on its way out. */

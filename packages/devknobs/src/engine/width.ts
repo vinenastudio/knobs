@@ -1089,7 +1089,7 @@ function hidePage(): void {
   const body = document.body;
   if (covered || !body) return;
   covered = true;
-  cover();
+  cover(() => frame);
   // Popovers paint in the top layer, over the frame, wherever they sit.
   const style = ensureStyle(NAME);
   style.textContent =

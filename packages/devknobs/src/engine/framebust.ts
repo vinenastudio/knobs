@@ -1,4 +1,4 @@
-import { navigationOf } from "./reload";
+import { leavesDocument, navigationOf } from "./reload";
 
 /**
  * The window above stays put while the frame is up: a frame-busting script in
@@ -15,18 +15,10 @@ let frameView: () => Window | null = () => null;
 
 /** Is `event` a script's move of the window to another document, which no click asked for? */
 export function busts(event: Event): boolean {
-  const destination: unknown = Reflect.get(event, "destination");
-  const same =
-    typeof destination === "object" &&
-    destination !== null &&
-    Reflect.get(destination, "sameDocument") === true;
   const type: unknown = Reflect.get(event, "navigationType");
-  // A `download` link's request is its file name, empty where it has none.
-  const download = typeof Reflect.get(event, "downloadRequest") === "string";
   return (
     event.cancelable &&
-    !same &&
-    !download &&
+    leavesDocument(event) &&
     Reflect.get(event, "userInitiated") !== true &&
     (type === "push" || type === "replace")
   );
@@ -35,10 +27,16 @@ export function busts(event: Event): boolean {
 /**
  * Does `view` have a click or a key on it right now? A click handler's
  * `top.location = …` or `window.open(…, "_top")` in the frame still goes, as
- * no busting script can.
+ * no busting script can. A frame on another origin will not say, so it counts
+ * as without one.
  */
 function activated(view: Window | null): boolean {
-  const navigator: unknown = view ? Reflect.get(view, "navigator") : null;
+  let navigator: unknown = null;
+  try {
+    navigator = view ? Reflect.get(view, "navigator") : null;
+  } catch {
+    return false;
+  }
   if (typeof navigator !== "object" || navigator === null) return false;
   const activation: unknown = Reflect.get(navigator, "userActivation");
   return typeof activation === "object" && activation !== null && Reflect.get(activation, "isActive") === true;

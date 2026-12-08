@@ -86,6 +86,19 @@ describe("guard", () => {
     expect(bust.defaultPrevented).toBe(true);
   });
 
+  test("blocks a bust from a frame on another origin, which throws on a look at its navigator", () => {
+    const navigation = new EventTarget();
+    const frame = {
+      get navigator(): never {
+        throw new DOMException("Blocked a frame with origin", "SecurityError");
+      },
+    } as unknown as Window;
+    guard({ navigation } as unknown as Window, () => frame);
+    const bust = navigate();
+    expect(() => navigation.dispatchEvent(bust)).not.toThrow();
+    expect(bust.defaultPrevented).toBe(true);
+  });
+
   test("blocks a bust while there is no frame", () => {
     const navigation = new EventTarget();
     const top = { navigation, navigator: { userActivation: { isActive: true } } } as unknown as Window;
