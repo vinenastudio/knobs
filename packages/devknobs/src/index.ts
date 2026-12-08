@@ -256,7 +256,7 @@ export function mount(options: MountOptions = {}): void {
   engine.start(options);
   mounted = options;
   attach(options);
-  // The page's edits, saved for a reload and offered after it. The width knob's frame saves none, nor does fresh mode, which shows a first visit.
+  // The page's edits, saved for a reload while the keep switch is on, and offered after it. The width knob's frame saves none, nor does fresh mode, which shows a first visit.
   if (!isDevknobsFrame() && !fresh()) keepEdits(options.editsStore);
 }
 

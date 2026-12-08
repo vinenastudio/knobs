@@ -477,11 +477,14 @@ a frame's reloads, stays in the list as text, and undo then only takes it
 out. `window.knobs.edits()` gives the edits in force as json, and
 `setEdits()` makes such a list again (see [agents](/docs/agents)). the line
 under the buttons says so: `agents read and apply edits: knobs.edits() / setEdits()`.
+the buttons and that line show only while there is at least one change.
 
-### edits after a reload
+### keep edits after reload
 
-knobs saves the edits in force for the page, its origin and path without
-the query, on each change, with no switch: their kinds, selectors, rules and
+the switch `keep edits after reload` in the panel's settings is off at
+first: knobs saves nothing, a reload loses the edits, and nothing is offered
+after it. on, it saves the edits in force for the page, its origin and path
+without the query, and saves them again on each change: their kinds, selectors, rules and
 values before and after, as plain json, no node of the page, though they
 hold the page's text, attribute values and element markup as edited (up to
 64K characters each). a reload makes none of them again on its own. once
@@ -528,6 +531,11 @@ is saved with the waiting ones after it, so the next reload offers them all
 again and they wait for `apply` again. edits made in another page
 of the site are saved under that page's path, the one it loaded at, also
 once its app's router moved.
+
+turning the switch off forgets the page's saved edits, ends the line and
+drops the edits that wait; it leaves the ones on the page. the switch is on
+for a page while it saves edits, in every tab. edits saved by an older knobs
+build turn it on too, and are offered after a reload like any others.
 
 a page saves its first 200 edits, up to 256 KB of json; later ones are not
 saved. edits are saved for 20 pages at most: the page saved longest ago is
