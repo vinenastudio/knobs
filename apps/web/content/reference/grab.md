@@ -478,32 +478,38 @@ out. `window.knobs.edits()` gives the edits in force as json, and
 `setEdits()` makes such a list again (see [agents](/docs/agents)). the line
 under the buttons says so: `agents read and apply edits: knobs.edits() / setEdits()`.
 
-### keep edits after reload
+### edits after a reload
 
-the switch `keep edits after reload` in the panel's settings is off at
-first, and a reload loses the edits. on, it keeps the edits in force for the
-page, its origin and path without the query, and keeps them again on each
-change: their kinds, selectors, rules and values before and after, as plain
-json, no node of the page, though they hold the page's text, attribute
-values and element markup as edited (up to 64K characters each). as the
-page loads again, once it loaded and nothing on it changed for 300
-milliseconds (3 seconds at most, so a framework has drawn it), knobs
-makes them again in order. each is made
-only where its element is found by its selector, its rule by its selector,
-what it sits in and its stylesheet, and the page still has the value it had
-before it; a new rule is made anew. after a delete, a move or an html edit
-that is not made, no later edit is (`an earlier edit it may depend on was
-not made`): it may stand on that one. the changes say
-`5 edits kept from before the reload`, or `4 edits kept from before the
-reload, 1 could not be found` with a line for each one not made and why
-(not found on the page, its rule is not on the page, the page has another
-value now). from then on they are edits like any other: undo, the changes
-and the prompt take them. the next change keeps the edits in force then, so
-those not made are dropped from what is kept.
+knobs saves the edits in force for the page, its origin and path without
+the query, on each change, with no switch: their kinds, selectors, rules and
+values before and after, as plain json, no node of the page, though they
+hold the page's text, attribute values and element markup as edited (up to
+64K characters each). a reload makes none of them again on its own. once
+the panel knows what the page saved, the changes show one line, `5 edits
+from before reload` (`1 edit from before reload` for one), with `restore`
+and `dismiss`. only your own click on them does anything. until you pick
+one, the saved edits stay as they are, so a second reload offers them
+again.
 
-html and attribute edits are never made as the page loads. from the first
-of them on, the kept edits wait in the changes, listed under `1 kept html
-edit waits` (with how many edits come after it), until you click its
+`restore` waits until the page loaded and nothing on it changed for 300
+milliseconds (3 seconds at most, so a framework has drawn it), then makes
+them again in order. each is made only where its element is found by its
+selector, its rule by its selector, what it sits in and its stylesheet, and
+the page still has the value it had before it; a new rule is made anew.
+after a delete, a move or an html edit that is not made, no later edit is:
+it may stand on that one. where some are not made, one line says `2 edits
+could not be restored` until your next edit or until the panel closes. from
+then on they are edits like any other: undo, the changes and the prompt
+take them. the next change saves the edits in force then, so those not made
+are dropped from what is saved.
+
+`dismiss` forgets the saved edits. a new edit while the line shows does
+too: the line goes, and the page's saved edits are only the ones in force
+from then on.
+
+html and attribute edits are never made by `restore` alone. from the first
+of them on, the restored edits wait in the changes, listed under `1 kept
+html edit waits` (with how many edits come after it), until you click its
 `apply`: a page script could have planted them, and markup or an attribute
 can run a script. only your own click on that button makes them, and even
 then an html edit with `<script>`, a frame, `<object>`, `<embed>`, `<base>`,
@@ -512,27 +518,26 @@ address, such an attribute (a `javascript:` item in an svg `values` list
 too), and any attribute or text of the page's own `<script>` (a data script
 such as `application/ld+json` too, and svg's), `<base>`, frame, `<object>`,
 `<embed>`, `<link>` or `<meta>`, is not made (`could run a script`). an
-html or attribute edit that could run a script by its own text is not kept
-either; one that is risky only for the element it is on may stay kept, and
+html or attribute edit that could run a script by its own text is not saved
+either; one that is risky only for the element it is on may stay saved, and
 is refused each time it would be made. the list shows what `apply` would
 make: each edit's markup or `name="value"`, cut at 120 characters with
 `show all` for the rest, and `apply` waits until each one is shown whole,
-under `apply only edits you made on this page`. while edits wait, nothing new is kept, so what is kept stays as it
-was; turning the switch off forgets them too. edits made in another page
-of the site keep under that page's path, the one it loaded at, also once
-its app's router moved.
+under `apply only edits you made on this page`. while edits wait, a new edit
+is saved with the waiting ones after it, so the next reload offers them all
+again and they wait for `apply` again. edits made in another page
+of the site are saved under that page's path, the one it loaded at, also
+once its app's router moved.
 
-turning the switch off forgets the page's edits; it leaves the ones on the
-page. the switch is on for a page while it keeps edits, in every tab. a
-page keeps its first 200 edits, up to 256 KB of json; past that the changes
-say `only the first 200 edits are kept after a reload`. edits are kept for 20
-pages at most: the page kept longest ago is forgotten first. forced states
-are no edits and are never kept. edits made in knobs' frame, for a
-pinned panel or a device, are kept while the frame shows the same page (its
-origin and path), and made again in the frame after a reload; html and
-attribute edits made there wait for `apply` too, as the page's own do. with the npm package they are in the page's `localStorage`, one item
-per page, `devknobs:edits:` and `knobs:edits:` and the path; in fresh mode nothing is kept or
-made again; with the
+a page saves its first 200 edits, up to 256 KB of json; later ones are not
+saved. edits are saved for 20 pages at most: the page saved longest ago is
+forgotten first. undo all the edits and the page's saved edits go too.
+forced states are no edits and are never saved. edits made in knobs' frame,
+for a pinned panel or a device, are saved while the frame shows the same
+page (its origin and path), and restored in the frame; html and attribute
+edits made there wait for `apply` too, as the page's own do. with the npm package they are in the page's `localStorage`, one item
+per page, `devknobs:edits:` and `knobs:edits:` and the path; in fresh mode nothing is saved or
+offered; with the
 extension, in the extension's own storage (see
 [the extension](/docs/extension)). see [privacy](/docs/privacy) for how to
 clear them.

@@ -3,17 +3,18 @@
  * each as a `-` line before and a `+` line after under the place it is in,
  * and the ways to hand them on: the prompt for an agent, the diff, and undo
  * all. The diff lines are folded away until the count's button shows them,
- * and the way the user leaves them is kept where `diff` says. With edits kept after a reload, a line says how many were made again
- * as the page loaded and lists those that were not, one says when edits
- * past the caps are not kept, and kept html and attribute edits wait there,
+ * and the way the user leaves them is kept where `diff` says. While edits
+ * saved from before the reload are offered, one line says how many, with
+ * `restore` and `dismiss`. Restored html and attribute edits wait there,
  * listed, for a click on their `apply`: they could change what a script of
- * the page does, so only the user makes them again. It shows only while there is something to say. To use it:
+ * the page does, so only the user makes them again. After a restore that
+ * missed some, one line says how many, until the next edit. It shows only while there is something to say. To use it:
  *
  *   const changes = createChanges(edits, copy, isMac(), keeper(), { get, set });
  *   view.append(changes.node); changes.destroy();
  */
 
-import { type Keeper, readSavedEdit, type SavedEdit, type Skipped } from "../edit/keep";
+import { type Keeper, readSavedEdit, type SavedEdit } from "../edit/keep";
 import type { EditLog } from "../edit/log";
 import { changeCount, data, diffLines, diffText, netChanges, placeLine, promptText } from "../edit/text";
 import { isMac } from "../engine/ua";
@@ -33,10 +34,14 @@ const COPIED_FOR = 1200;
 /** What the line under the buttons says, for agents that run code in the page. */
 export const AGENT_NOTE = "agents read and apply edits: knobs.edits() / setEdits()";
 
-/** What the line about edits made again as the page loaded says. */
-export function keptLine(kept: number, missed: number): string {
-  const made = `${kept} ${kept === 1 ? "edit" : "edits"} kept from before the reload`;
-  return missed > 0 ? `${made}, ${missed} could not be found` : made;
+/** What the line of the edits offered after a reload says, before its buttons. */
+export function offerLine(count: number): string {
+  return `${count} ${count === 1 ? "edit" : "edits"} from before reload`;
+}
+
+/** What the line after a restore that missed some edits says. */
+export function missedLine(count: number): string {
+  return `${count} ${count === 1 ? "edit" : "edits"} could not be restored`;
 }
 
 /** What the line over the kept edits that wait says: how many html and attribute edits, and the edits after them. */
@@ -70,18 +75,12 @@ export function waitValue(edit: SavedEdit, full = false): string {
   return data(!full && waitCut(edit) ? `${[...text].slice(0, WAIT_MAX - 1).join("")}…` : text);
 }
 
-/** An edit that was not made again, or waits: `text on h1.title`, then why where it was not made. */
+/** An edit that waits: `text on h1.title`, `padding on a.cta`. */
 function editLine(value: unknown): string | null {
   const edit = readSavedEdit(value);
   if (!edit) return null;
   const what = edit.kind === edit.property || edit.kind.startsWith("css-") || edit.kind === "attr" ? data(edit.property) : edit.kind;
   return `${what} on ${data(edit.target.selector)}`;
-}
-
-/** An edit that was not made again, as its line says it: `text on h1.title: not found on the page`, `padding on a.cta: ...`. */
-export function missedLine(skipped: Skipped): string {
-  const line = editLine(skipped.edit);
-  return line ? `${line}: ${skipped.reason}` : skipped.reason;
 }
 
 /** How many sections were made, for each list's own id. */
@@ -122,6 +121,15 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
   // Only the user's own click on this button makes the kept html edits: a page script's click is no trusted one.
   apply.addEventListener("click", (event: Event) => {
     if (event.isTrusted && event.currentTarget === apply && !apply.disabled) keep?.applyWaiting();
+  });
+  // So with the saved edits offered after a reload: a page script must not restore or forget them.
+  const restore = button("chip changes-restore", "restore");
+  restore.addEventListener("click", (event: Event) => {
+    if (event.isTrusted && event.currentTarget === restore) keep?.restore();
+  });
+  const dismiss = button("chip changes-dismiss", "dismiss");
+  dismiss.addEventListener("click", (event: Event) => {
+    if (event.isTrusted && event.currentTarget === dismiss) keep?.dismiss();
   });
   const list = el("div", "changes-list");
   list.id = `devknobs-changes-${++made}`;
@@ -171,14 +179,15 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
   function draw(): void {
     const edits = log.list();
     const count = changeCount(edits);
-    const restored = keep?.restored() ?? null;
-    const cut = keep?.cut() ?? 0;
     const said: HTMLElement[] = [];
-    // Nothing made and nothing missed: the waiting line says it all.
-    if (restored && (restored.kept > 0 || restored.missed.length > 0)) {
-      said.push(el("div", "changes-kept-line", keptLine(restored.kept, restored.missed.length)));
-      for (const one of restored.missed) said.push(el("div", "changes-missed", missedLine(one)));
+    const offered = keep?.offered() ?? 0;
+    if (offered > 0) {
+      const line = el("div", "changes-kept-line changes-offer", `${offerLine(offered)} `);
+      line.append(restore, " ", dismiss);
+      said.push(line);
     }
+    const missed = keep?.missed() ?? 0;
+    if (missed > 0) said.push(el("div", "changes-kept-line", missedLine(missed)));
     const waiting = keep?.waiting() ?? [];
     shows = [];
     if (waiting.length > 0) {
@@ -208,7 +217,6 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
       apply.disabled = waiting.some((one) => waitCut(one) && !shownWhole.has(one));
       apply.title = apply.disabled ? "show each edit whole first" : "";
     }
-    if (cut > 0) said.push(el("div", "changes-kept-line", `only the first ${keep?.kept() ?? 0} edits are kept after a reload`));
     kept.replaceChildren(...said);
     kept.hidden = said.length === 0;
     node.hidden = count === 0 && said.length === 0;
@@ -235,6 +243,8 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
       gone = true;
       stop();
       stopKeep?.();
+      // What the last restore missed is said until the panel closes.
+      keep?.clearMissed();
       for (const timer of timers.values()) clearTimeout(timer);
     },
   };

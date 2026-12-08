@@ -128,15 +128,16 @@ component, as a re-render may undo an edit of the DOM. `<html>`, `<head>`
 and `<body>` and knobs' own nodes and attributes cannot be replaced,
 hidden, deleted or moved.
 
-the switch `keep edits after reload` in the panel's settings keeps the edits
-for the page: after a reload they are made again where the page still has
-them, and the changes say how many came back and which could not be found.
-it is off at first, and off forgets them. html and attribute edits are
-never made on load: they wait in the changes until you click `apply`, as a
-page script could have planted them, and one that could run a script is
-never made. a page keeps its first 200 edits, up to 256 KB, for 20 pages at
-most; forced states are never kept. edits made in knobs' frame, for a
-pinned panel or a device, are kept while it shows the same page, and made
-again in the frame after a reload. kept edits hold the page's text, attribute values and markup as
+knobs saves your edits for the page as you make them. after a reload,
+nothing comes back on its own: the changes show `5 edits from before
+reload` with `restore` and `dismiss`. restore makes them again where the
+page still has them, and says how many could not be restored. dismiss
+forgets them, and so does a new edit, which starts a new saved set. html
+and attribute edits wait after restore until you click `apply`, as a page
+script could have planted them, and one that could run a script is never
+made. a page saves its first 200 edits, up to 256 KB, for 20 pages at most;
+forced states are never saved. edits made in knobs' frame, for a pinned
+panel or a device, are saved while it shows the same page, and restored in
+the frame. saved edits hold the page's text, attribute values and markup as
 edited. with the npm package they are in the page's `localStorage`, with the
 extension in its own storage.
