@@ -215,9 +215,10 @@ selectors read before the move: `parent` (the element it is in) and `next`
 component renders. Make each one
 in the component or template that renders the element, never by patching the
 DOM from a script: they were made on the live DOM, and the framework's next
-render may undo them. The edits live on the page: a reload drops them, unless
-the user turned on `keep edits after reload` in the panel's settings,
-which makes them again as the page loads where it still has their targets.
+render may undo them. The edits live on the page: a reload drops them. knobs
+saves them for the page, and after a reload the panel offers them to the
+user with `restore` and `dismiss`; nothing is made again until the user
+clicks `restore`.
 
 To try the edits again on a fresh load, before or after they are in the code,
 save the list and make it again:
@@ -244,8 +245,8 @@ already in the code is skipped with `the page has another value now`, and a
 node deleted in the code with `not found on the page`, but those reasons have
 other causes too: they say the edit may already be in the code, so check the
 page itself before you count it done. An html or attribute edit that could run a script is never made.
-With `keep edits after reload` on, html and attribute edits kept from before
-wait for the user's click on `apply` in the panel.
+After the user's `restore`, html and attribute edits saved from before the
+reload wait for the user's click on `apply` in the panel.
 
 ## Check a hover or focus state
 

@@ -263,21 +263,22 @@ describe("the elements view", () => {
     picked = null;
   });
 
-  test("has no switch to keep the edits after a reload, even with a keeper: it is in the settings", () => {
+  test("has no switch for the edits after a reload, and offers the saved ones in its changes", () => {
     const keep: Keeper = {
       known: () => true,
-      on: () => false,
-      set: () => undefined,
-      restored: () => null,
+      offered: () => 2,
+      restore: () => undefined,
+      dismiss: () => undefined,
+      missed: () => 0,
+      clearMissed: () => undefined,
       waiting: () => [],
       applyWaiting: () => undefined,
-      kept: () => 0,
-      cut: () => 0,
       subscribe: () => () => undefined,
       stop: () => undefined,
     };
     const node = start(keep);
     expect(node.all().some((one) => one.getAttribute("role") === "switch")).toBe(false);
+    expect(node.find("changes-offer")[0]?.textContent).toBe("2 edits from before reload restore dismiss");
   });
 
   test("undoes on Z and redoes on ⇧Z, and leaves a key in a field to it", () => {

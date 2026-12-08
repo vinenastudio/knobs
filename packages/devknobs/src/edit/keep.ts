@@ -1,26 +1,29 @@
 /**
- * Edits kept after a reload. With the settings' keep switch on, the edits
- * in force are kept for the page, its address without the query, as plain
- * json: each one's kind, target, property and values, no node of the page.
- * As the page loads again and settles, the kept edits are made again in
- * order, each only where the page still has its target and the value before
- * it, through the same log as the panel's, so undo and the changes list take
- * them as any other. An html or attribute edit, which could change what a
- * script of the page does, is never made as the page loads: it and all after
- * it wait for the user's click on `apply`, as a page script may have planted
- * them. Turning the switch off forgets them. Forced states are no edits, and
- * are never kept, nor one that could run a script (`risk.ts`). While the page
- * shows in devknobs' frame, for a pinned panel or a device, the edits made in
- * it are the page's, kept while the frame shows the page they are kept for,
- * and made again in it; those of any other window are not kept.
+ * Edits saved for a reload. The edits in force are always saved for the
+ * page, its address without the query, as plain json: each one's kind,
+ * target, property and values, no node of the page. Nothing is made again
+ * on its own as the page loads: once the store is known, the saved edits are
+ * offered, and the changes list asks the user to restore or dismiss them.
+ * While the offer stands, nothing new is saved over them, so a second reload
+ * offers them again. Restore waits for the page to settle and makes them again
+ * in order, each only where the page still has its target and the value
+ * before it, through the same log as the panel's, so undo and the changes
+ * list take them as any other. An html or attribute edit, which could change
+ * what a script of the page does, and all after it wait for the user's click
+ * on `apply`, as a page script may have planted them. Dismiss forgets them,
+ * and so does a new edit, which starts a new saved set. Forced states are no
+ * edits, and are never saved, nor one that could run a script (`risk.ts`).
+ * While the page shows in devknobs' frame, for a pinned panel or a device,
+ * the edits made in it are the page's, saved while the frame shows the page
+ * they are saved for, and made again in it; those of any other window are not saved.
  *
  * Without the extension they are in the page's `localStorage`, one item per
  * page (`EDITS_KEY` and the path), none in fresh mode; the extension keeps
  * them in its own storage through an `EditsStore`. To use it:
  *
- *   const keep = startKeep();      // at mount: replays what the page kept
- *   keep.set(true); keep.on();     // the switch
- *   stopKeep();                    // at unmount, before the edits are undone
+ *   const keep = startKeep();          // at mount: offers what the page saved
+ *   keep.offered(); keep.restore();    // or keep.dismiss()
+ *   stopKeep();                        // at unmount, before the edits are undone
  */
 
 import { realNow } from "../engine/clock";
@@ -282,34 +285,28 @@ export interface Replaying extends Replayed {
 /** Makes kept edits again on `doc`, through the log. With `hold`, an html or attribute edit and all after it wait. */
 export type Replay = (log: EditLog, list: readonly unknown[], hold: boolean, doc: Document) => Replaying;
 
-/** What the replay on load came to: how many edits were made again, and those that were not. */
-export interface Restored {
-  kept: number;
-  missed: Skipped[];
-}
-
 export interface Keeper {
-  /** Whether what the page keeps is known yet: the extension's store tells it a moment after the mount. Until then the switch does nothing. */
+  /** Whether what the page saved is known yet: the extension's store tells it a moment after the mount. Until then nothing is saved or offered. */
   known(): boolean;
-  /** Whether the page keeps its edits: the switch. */
-  on(): boolean;
-  /** Turn the switch on, which keeps the edits in force now, or off, which forgets them, those that wait too. */
-  set(on: boolean): void;
-  /** What the replay on load came to, or null where none ran. */
-  restored(): Restored | null;
+  /** How many saved edits from before the reload are offered, 0 with no offer. */
+  offered(): number;
+  /** Make the offered edits again once the page settled, and end the offer. Only for a trusted click on the panel's own button. */
+  restore(): void;
+  /** Forget the offered edits, and end the offer. Only for a trusted click on the panel's own button. */
+  dismiss(): void;
+  /** How many edits the last restore could not make again, 0 once the next edit is made or `clearMissed` is called. */
+  missed(): number;
+  /** Stop saying what the last restore missed, as the panel closes. */
+  clearMissed(): void;
   /**
-   * The kept edits that wait for the user: from the first html or attribute
-   * edit on, which could change what a script of the page does, so none is
-   * made as the page loads. Until they are made, nothing new is kept.
+   * The restored edits that wait for the user: from the first html or
+   * attribute edit on, which could change what a script of the page does,
+   * so none is made by restore alone. Until they are made, nothing new is saved.
    */
   waiting(): readonly SavedEdit[];
   /** Make the edits that wait. Only for a trusted click on the panel's own button. */
   applyWaiting(): void;
-  /** How many edits in force are kept. */
-  kept(): number;
-  /** How many edits in force are past the caps, and not kept. */
-  cut(): number;
-  /** Hear the switch, the replay or the cut change. Returns the way to stop. */
+  /** Hear the offer, the restore or what it missed change. Returns the way to stop. */
   subscribe(listener: () => void): () => void;
   stop(): void;
 }
@@ -327,7 +324,11 @@ export interface KeeperOptions {
   frame?: () => Window | null;
 }
 
-/** On the page's window once its kept edits were made again, until they are undone with the panel's unmount. */
+/**
+ * On the page's window once what the store holds for it is in force on it,
+ * restored or saved as the edits were made, until they are undone with the
+ * panel's unmount: a mount meanwhile, as one the panel is handed to, offers nothing.
+ */
 const REPLAYED = Symbol.for("devknobs.edits.replayed");
 
 /** How long the page has to be still before kept edits are made again, and the longest it is waited for, in ms. */
@@ -408,20 +409,18 @@ export function createKeeper(options: KeeperOptions): Keeper {
   const ours = new WeakMap<object, boolean>();
   const listeners = new Set<() => void>();
   let known = false;
-  let on = false;
-  let restored: Restored | null = null;
+  /** The saved edits offered after the reload, null with no offer. */
+  let offer: SavedEdit[] | null = null;
+  /** How many edits the last restore could not make again. */
+  let missed = 0;
   let waiting: SavedEdit[] = [];
   /** What makes edits again, once loaded, for those that wait. */
   let run: Replay | null = null;
-  let kept = 0;
-  let cut = 0;
-  /** The kept edits wait to be made again, or are being made: nothing is kept meanwhile. */
+  /** The restored edits wait to be made again, or are being made: nothing is saved meanwhile. */
   let pending = false;
-  /** The edits changed while pending: they are kept once it ends. */
+  /** The edits changed while pending, or before the store was known: they are saved once it ends. */
   let dirty = false;
   let stopped = false;
-  /** Counts the turns of the switch off: a replay that waits sees one, and makes nothing. */
-  let offs = 0;
 
   function tell(): void {
     for (const listener of Array.from(listeners)) listener();
@@ -450,28 +449,32 @@ export function createKeeper(options: KeeperOptions): Keeper {
     return (frame() ?? view).document;
   }
 
-  /** Keep the edits in force, unless kept edits are still to be made, which would be lost. */
-  function save(): void {
-    if (pending || waiting.length > 0) {
-      dirty = true;
-      return;
-    }
-    dirty = false;
-    const list = keepable();
-    const result = toKept(list);
-    kept = result.kept.edits.length;
-    cut = result.cut;
+  /** Write to the store, or with null forget the page's edits. */
+  function put(kept: KeptEdits | null): void {
     try {
-      store.save(result.kept);
+      store.save(kept);
     } catch {
       // A store that went, as an extension reloaded: the edits hold until the page goes.
     }
   }
 
-  /** Make edits again through the log, and add what came of it to what the panel says. */
+  /** Save the edits in force, unless restored edits are still to be made, or the store is not known, which would lose them. */
+  function save(): void {
+    if (pending || waiting.length > 0 || !known) {
+      dirty = true;
+      return;
+    }
+    dirty = false;
+    const { kept } = toKept(keepable());
+    // What the store holds is in force now: a mount before the panel's unmount offers nothing.
+    Reflect.set(view, REPLAYED, true);
+    put(kept.edits.length > 0 ? kept : null);
+  }
+
+  /** Make edits again through the log, and count those it could not. */
   function make(replay: Replay, list: readonly unknown[], hold: boolean): void {
     let result: Replaying;
-    // The edits it makes are those kept already: only a change of the user's meanwhile is new.
+    // The edits it makes are those saved already: only a change of the user's meanwhile is new.
     const changed = dirty;
     pending = true;
     try {
@@ -481,20 +484,18 @@ export function createKeeper(options: KeeperOptions): Keeper {
       dirty = changed;
     }
     waiting = result.waiting;
-    restored = { kept: (restored?.kept ?? 0) + result.applied.length, missed: [...(restored?.missed ?? []), ...result.skipped] };
-    // Those not made stay kept until the next change; the ones that waited, once made, are kept in the order they were made.
-    if (on && (dirty || !hold)) save();
+    missed += result.skipped.length;
+    // Those not made stay saved until the next change; the ones that waited, once made, are saved in the order they were made.
+    if (dirty || !hold) save();
     tell();
   }
 
   async function replay(list: SavedEdit[]): Promise<void> {
     pending = true;
-    const turn = offs;
     try {
       await wait();
       const loaded = await loadReplay();
-      // Stopped, or the switch went off meanwhile, which forgot what was kept.
-      if (stopped || turn !== offs) {
+      if (stopped) {
         pending = false;
         return;
       }
@@ -502,9 +503,12 @@ export function createKeeper(options: KeeperOptions): Keeper {
       run = loaded;
       make(loaded, list, true);
     } catch {
-      // What makes them again did not load: the page stays as it was written, and the next mount tries again.
+      // What makes them again did not load: the page stays as it was written, and the offer stands again.
       pending = false;
-      if (dirty && on && !stopped) save();
+      if (stopped) return;
+      if (dirty) save();
+      else offer = list;
+      tell();
     }
   }
 
@@ -516,17 +520,15 @@ export function createKeeper(options: KeeperOptions): Keeper {
       value = null;
     }
     if (value === undefined) return;
-    const read = readKept(value);
-    on = read !== null;
+    const saved = readKept(value)?.edits ?? [];
     if (!known) {
       known = true;
-      if (read && read.edits.length > 0 && Reflect.get(view, REPLAYED) !== true) void replay(read.edits);
-    }
-    if (!on) {
-      // Forgotten in another tab: a replay that waits makes nothing.
-      offs++;
-      restored = null;
-      waiting = [];
+      // Edits made before the store was known are the page's set now; else what it saved is offered, unless it is in force already.
+      if (dirty) save();
+      else if (saved.length > 0 && Reflect.get(view, REPLAYED) !== true) offer = saved;
+    } else if (offer) {
+      // Changed in another tab while offered: the offer follows the store.
+      offer = saved.length > 0 ? saved : null;
     }
     tell();
   }
@@ -534,41 +536,47 @@ export function createKeeper(options: KeeperOptions): Keeper {
   const stopStore = store.subscribe(heard);
   const stopLog = log.subscribe(() => {
     sort();
-    if (on && known) save();
-    // The cut is told whatever the switch: it shows only while it is on.
+    // The edits restore makes are saved as it ends.
+    if (pending) {
+      dirty = true;
+      return;
+    }
+    // A new edit ends the offer, and starts a new saved set.
+    offer = null;
+    missed = 0;
+    save();
     tell();
   });
   heard();
 
   return {
     known: () => known,
-    on: () => on,
-    set(next) {
-      if (!known) return;
-      on = next;
-      if (next) save();
-      else {
-        offs++;
-        pending = false;
-        restored = null;
-        waiting = [];
-        cut = 0;
-        try {
-          store.save(null);
-        } catch {
-          // As above.
-        }
-      }
+    offered: () => offer?.length ?? 0,
+    restore() {
+      const list = offer;
+      if (!list || pending) return;
+      offer = null;
+      missed = 0;
+      tell();
+      void replay(list);
+    },
+    dismiss() {
+      if (!offer) return;
+      offer = null;
+      put(null);
       tell();
     },
-    restored: () => restored,
+    missed: () => missed,
+    clearMissed() {
+      if (missed === 0) return;
+      missed = 0;
+      tell();
+    },
     waiting: () => waiting,
     applyWaiting() {
-      if (!on || !run || waiting.length === 0 || pending) return;
+      if (!run || waiting.length === 0 || pending) return;
       make(run, waiting, false);
     },
-    kept: () => (on ? kept : 0),
-    cut: () => (on ? cut : 0),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -584,7 +592,7 @@ export function createKeeper(options: KeeperOptions): Keeper {
 
 let running: Keeper | null = null;
 
-/** Start keeping the page's edits, in `store` or the page's `localStorage`, and make those it kept again, where `page` says the page shows. */
+/** Start saving the page's edits, in `store` or the page's `localStorage`, and offer those it saved, to be made again where `page` says the page shows. */
 export function startKeep(store: EditsStore = localEditsStore(), page: Pick<KeeperOptions, "frame" | "settled"> = {}): Keeper {
   running?.stop();
   running = createKeeper({ log: edits, store, view: window, ...page });
@@ -597,7 +605,7 @@ export function stopKeep(): void {
   running = null;
 }
 
-/** The page's kept edits were undone: the next mount makes them again. */
+/** The page's edits were undone: the next mount offers what the store holds again. */
 export function forgetReplay(): void {
   if (typeof window !== "undefined") Reflect.deleteProperty(window, REPLAYED);
 }

@@ -9,8 +9,8 @@
  * and the edits are listed at the foot, with Z to undo and ⇧Z to redo while
  * the focus is in the view and not in a field. Where an undo takes away the
  * node selected, as one of an element written anew as html, the node put
- * back in its place is selected. A switch in the settings keeps the edits
- * after a reload, as `edit/keep.ts` says. To use it, as the styles view:
+ * back in its place is selected. The edits are saved for the page and
+ * offered again after a reload, as `edit/keep.ts` says. To use it, as the styles view:
  *
  *   const view = createElementsView(context);
  *   body.append(view.node); view.show(element); view.destroy();

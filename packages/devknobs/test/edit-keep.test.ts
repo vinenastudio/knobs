@@ -298,72 +298,100 @@ describe("the keeper", () => {
 
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  test("off by default keeps nothing; on keeps the edits in force, each change; off forgets them", () => {
+  /** What the store holds now, each edit's value after. */
+  const afters = (store: { value: unknown }): (string | null)[] | undefined => readKept(store.value)?.edits.map((one) => one.after);
+
+  /** A replay that counts its runs and makes nothing. */
+  function counting(): { runs: () => number; replay: () => Promise<Replay> } {
+    let runs = 0;
+    const run: Replay = () => {
+      runs++;
+      return { applied: [], skipped: [], waiting: [] };
+    };
+    return { runs: () => runs, replay: async () => run };
+  }
+
+  test("always saves the edits in force, on each change, with no switch, and forgets them once none is left", () => {
+    // Null is what the old switch left off: it stops nothing now.
     const store = memoryStore(null);
     const log = createEditLog();
     const keep = createKeeper({ log, store, view: VIEW, replay: async () => replayEdits, settled: async () => undefined });
+    expect(keep.offered()).toBe(0);
     log.record(change("a"));
-    expect(keep.on()).toBe(false);
-    expect(store.saved).toEqual([]);
-    keep.set(true);
-    expect(keep.on()).toBe(true);
-    expect(readKept(store.value)?.edits.map((one) => one.after)).toEqual(["a"]);
+    expect(afters(store)).toEqual(["a"]);
     log.record(change("b"));
     log.record(change("in the frame", {} as Window));
-    expect(readKept(store.value)?.edits.map((one) => one.after)).toEqual(["a", "b"]);
+    expect(afters(store)).toEqual(["a", "b"]);
     log.undo();
     log.undo();
-    expect(readKept(store.value)?.edits.map((one) => one.after)).toEqual(["a"]);
-    keep.set(false);
-    expect(store.value).toBeNull();
-    log.record(change("c"));
+    expect(afters(store)).toEqual(["a"]);
+    log.undo();
     expect(store.value).toBeNull();
     keep.stop();
   });
 
-  test("makes the kept edits again once the page settled, keeps nothing as it does, and says what came of it", async () => {
-    const kept = toKept([{ id: 1, ...change("a").edit }, { id: 2, ...change("b").edit }]).kept;
-    const store = memoryStore(kept);
+  test("an old store left on with no edits offers nothing, and saves the next edit", () => {
+    const store = memoryStore({ v: 1, edits: [] });
+    const log = createEditLog();
+    const keep = createKeeper({ log, store, view: VIEW, settled: async () => undefined });
+    expect(keep.offered()).toBe(0);
+    log.record(change("a"));
+    expect(afters(store)).toEqual(["a"]);
+    keep.stop();
+  });
+
+  test("after a reload, offers the saved edits and makes none of them again on its own", async () => {
+    const store = memoryStore(toKept([{ id: 1, ...change("a").edit }, { id: 2, ...change("b").edit }]).kept);
+    const { runs, replay } = counting();
+    const keep = createKeeper({ log: createEditLog(), store, view: VIEW, replay, settled: async () => undefined });
+    expect(keep.offered()).toBe(2);
+    await flush();
+    await flush();
+    expect(runs()).toBe(0);
+    expect(store.saved).toEqual([]);
+    keep.stop();
+  });
+
+  test("restore makes them again through the log once the page settled, so undo takes them, and html and attribute edits wait for apply", async () => {
+    const at = shop();
+    // The page's own window, as the edits it takes record it.
+    const view = Object.assign(at.doc.defaultView ?? {}, { document: as(at.doc) }) as unknown as Window;
+    const saved: SavedEdit[] = [
+      { kind: "text", target: { selector: "[data-lead]" }, property: "text", before: "Tools", after: "Kit" },
+      { kind: "attr", target: { selector: "[data-h1]" }, property: "title", before: null, after: "Hi" },
+      { kind: "hide", target: { selector: "[data-lead]" }, property: "hidden", before: null, after: "hidden" },
+    ];
+    const store = memoryStore({ v: 1, edits: saved });
     const log = createEditLog();
     let settle = () => undefined as void;
-    const run: Replay = (into, list) => {
-      into.record(change("a"));
-      return { applied: into.list(), skipped: [{ edit: list[1], reason: REASONS.missing }], waiting: [] };
-    };
-    const keep = createKeeper({ log, store, view: VIEW, replay: async () => run, settled: () => new Promise((resolve) => (settle = () => resolve())) });
-    expect(keep.on()).toBe(true);
-    expect(keep.restored()).toBeNull();
+    const keep = createKeeper({ log, store, view, replay: async () => replayEdits, settled: () => new Promise((resolve) => (settle = () => resolve())) });
+    expect(keep.offered()).toBe(3);
+    keep.restore();
+    // The offer ends at once; the edits wait for the page to settle.
+    expect(keep.offered()).toBe(0);
+    expect(at.lead.childNodes[0]?.nodeValue).toBe("Tools");
     settle();
     await flush();
     await flush();
-    expect(keep.restored()).toEqual({ kept: 1, missed: [{ edit: kept.edits[1], reason: REASONS.missing }] });
+    expect(at.lead.childNodes[0]?.nodeValue).toBe("Kit");
+    expect(log.list().map((one) => one.kind)).toEqual(["text"]);
+    expect(keep.waiting().map((one) => one.kind)).toEqual(["attr", "hide"]);
+    expect(at.h1.getAttribute("title")).toBeNull();
+    // Nothing new is saved yet: the store still holds all three.
     expect(store.saved).toEqual([]);
-    // The next change keeps the edits in force: the one not found goes.
-    log.record(change("c"));
-    expect(readKept(store.value)?.edits.map((one) => one.after)).toEqual(["a", "c"]);
+    keep.applyWaiting();
+    expect(at.h1.getAttribute("title")).toBe("Hi");
+    expect(keep.waiting()).toEqual([]);
+    expect(afters(store)).toEqual(["Kit", "Hi", "hidden"]);
+    log.undo();
+    log.undo();
+    log.undo();
+    expect(at.lead.childNodes[0]?.nodeValue).toBe("Tools");
+    expect(at.h1.getAttribute("title")).toBeNull();
     keep.stop();
   });
 
-  test("waits for a store that does not know yet, and makes nothing again on a page that made them already", async () => {
-    const store = memoryStore(undefined);
-    let runs = 0;
-    const view = {} as Window;
-    const options = { log: createEditLog(), store, view, replay: async (): Promise<Replay> => () => ({ applied: [], skipped: [], waiting: [] }), settled: async () => void runs++ };
-    const keep = createKeeper(options);
-    keep.set(true);
-    expect(keep.on()).toBe(false);
-    store.value = toKept([{ id: 1, ...change("a").edit }]).kept;
-    store.hear();
-    expect(keep.on()).toBe(true);
-    await flush();
-    expect(runs).toBe(1);
-    keep.stop();
-    createKeeper(options).stop();
-    await flush();
-    expect(runs).toBe(1);
-  });
-
-  test("while html edits wait, keeps nothing new, and makes them on apply, then keeps all", async () => {
+  test("while restored html edits wait, saves nothing new, and makes them on apply, then saves all", async () => {
     const list = toKept([
       { id: 1, kind: "attr", target: { selector: "h1" }, property: "title", before: null, after: "a" },
       { id: 2, kind: "text", target: { selector: "h1" }, property: "text", before: "x", after: "y" },
@@ -376,6 +404,7 @@ describe("the keeper", () => {
       return { applied: into.list(), skipped: [], waiting: [] };
     };
     const keep = createKeeper({ log, store, view: VIEW, replay: async () => run, settled: async () => undefined });
+    keep.restore();
     await flush();
     await flush();
     expect(keep.waiting()).toHaveLength(2);
@@ -383,11 +412,115 @@ describe("the keeper", () => {
     expect(store.saved).toEqual([]);
     keep.applyWaiting();
     expect(keep.waiting()).toEqual([]);
-    expect(readKept(store.value)?.edits.map((one) => one.after)).toEqual(["mine", "a", "y"]);
+    expect(afters(store)).toEqual(["mine", "a", "y"]);
     keep.stop();
   });
 
-  test("keeps nothing while the kept edits wait to be made, and the user's edits of that time once they are", async () => {
+  test("dismiss forgets the saved edits, makes none of them, and ends the offer", async () => {
+    const store = memoryStore(toKept([{ id: 1, ...change("a").edit }]).kept);
+    const { runs, replay } = counting();
+    const keep = createKeeper({ log: createEditLog(), store, view: VIEW, replay, settled: async () => undefined });
+    let told = 0;
+    keep.subscribe(() => void told++);
+    keep.dismiss();
+    expect(keep.offered()).toBe(0);
+    expect(store.value).toBeNull();
+    expect(told).toBe(1);
+    await flush();
+    expect(runs()).toBe(0);
+    keep.stop();
+  });
+
+  test("a new edit while offered ends the offer, and the store holds only the edits in force", () => {
+    const store = memoryStore(toKept([{ id: 1, ...change("old").edit }, { id: 2, ...change("older").edit }]).kept);
+    const log = createEditLog();
+    const keep = createKeeper({ log, store, view: VIEW, settled: async () => undefined });
+    expect(keep.offered()).toBe(2);
+    log.record(change("new"));
+    expect(keep.offered()).toBe(0);
+    expect(afters(store)).toEqual(["new"]);
+    keep.restore();
+    expect(keep.offered()).toBe(0);
+    keep.stop();
+  });
+
+  test("a second reload before restore or dismiss offers them again", () => {
+    const store = memoryStore(toKept([{ id: 1, ...change("a").edit }]).kept);
+    const first = createKeeper({ log: createEditLog(), store, view: {} as Window, settled: async () => undefined });
+    expect(first.offered()).toBe(1);
+    first.stop();
+    const second = createKeeper({ log: createEditLog(), store, view: {} as Window, settled: async () => undefined });
+    expect(second.offered()).toBe(1);
+    expect(store.saved).toEqual([]);
+    second.stop();
+  });
+
+  test("after a restore that missed some, says how many until the next edit", async () => {
+    const kept = toKept([{ id: 1, ...change("a").edit }, { id: 2, ...change("b").edit }, { id: 3, ...change("c").edit }]).kept;
+    const store = memoryStore(kept);
+    const log = createEditLog();
+    const run: Replay = (into, list) => {
+      into.record(change("a"));
+      return { applied: into.list(), skipped: list.slice(1).map((edit) => ({ edit, reason: REASONS.missing })), waiting: [] };
+    };
+    const keep = createKeeper({ log, store, view: VIEW, replay: async () => run, settled: async () => undefined });
+    keep.restore();
+    await flush();
+    await flush();
+    expect(keep.missed()).toBe(2);
+    // Those not made stay saved until the next change.
+    expect(store.saved).toEqual([]);
+    log.record(change("d"));
+    expect(keep.missed()).toBe(0);
+    expect(afters(store)).toEqual(["a", "d"]);
+    // The panel closing clears it too.
+    store.value = kept;
+    const again = createKeeper({ log: createEditLog(), store, view: {} as Window, replay: async () => run, settled: async () => undefined });
+    again.restore();
+    await flush();
+    await flush();
+    expect(again.missed()).toBe(2);
+    again.clearMissed();
+    expect(again.missed()).toBe(0);
+    again.stop();
+    keep.stop();
+  });
+
+  test("waits for a store that does not know yet, and offers nothing on a page that has them in force", async () => {
+    const store = memoryStore(undefined);
+    const view = {} as Window;
+    const { runs, replay } = counting();
+    const options = { log: createEditLog(), store, view, replay, settled: async () => undefined };
+    const keep = createKeeper(options);
+    expect([keep.known(), keep.offered()]).toEqual([false, 0]);
+    store.value = toKept([{ id: 1, ...change("a").edit }]).kept;
+    store.hear();
+    expect([keep.known(), keep.offered()]).toEqual([true, 1]);
+    keep.restore();
+    await flush();
+    await flush();
+    expect(runs()).toBe(1);
+    keep.stop();
+    // A mount on the same page, as one the panel is handed to, before the unmount undid them.
+    const again = createKeeper(options);
+    expect(again.offered()).toBe(0);
+    again.stop();
+  });
+
+  test("edits made before the store knew are saved once it does, with no offer", () => {
+    const store = memoryStore(undefined);
+    const log = createEditLog();
+    const keep = createKeeper({ log, store, view: VIEW, settled: async () => undefined });
+    log.record(change("early"));
+    expect(store.saved).toEqual([]);
+    store.value = toKept([{ id: 1, ...change("old").edit }]).kept;
+    store.hear();
+    expect(keep.offered()).toBe(0);
+    expect(afters(store)).toEqual(["early"]);
+    keep.stop();
+  });
+
+  test("saves nothing while the restored edits wait to be made, and the user's edits of that time once they are", async () => {
     const store = memoryStore(toKept([{ id: 1, ...change("kept").edit }]).kept);
     const log = createEditLog();
     let settle = () => undefined as void;
@@ -396,54 +529,41 @@ describe("the keeper", () => {
       return { applied: [], skipped: [], waiting: [] };
     };
     const keep = createKeeper({ log, store, view: VIEW, replay: async () => run, settled: () => new Promise((resolve) => (settle = () => resolve())) });
+    keep.restore();
     log.record(change("early"));
     expect(store.saved).toEqual([]);
     settle();
     await flush();
     await flush();
-    expect(readKept(store.value)?.edits.map((one) => one.after)).toEqual(["early", "kept"]);
+    expect(afters(store)).toEqual(["early", "kept"]);
     keep.stop();
   });
 
-  test("the switch turned off while the page settles makes nothing of what was kept", async () => {
-    const store = memoryStore(toKept([{ id: 1, ...change("kept").edit }]).kept);
-    let runs = 0;
-    let settle = () => undefined as void;
-    const run: Replay = () => {
-      runs++;
-      return { applied: [], skipped: [], waiting: [] };
-    };
-    const keep = createKeeper({ log: createEditLog(), store, view: VIEW, replay: async () => run, settled: () => new Promise((resolve) => (settle = () => resolve())) });
-    expect(keep.known()).toBe(true);
-    keep.set(false);
-    settle();
-    await flush();
-    await flush();
-    expect(runs).toBe(0);
-    expect(store.value).toBeNull();
-    keep.stop();
-  });
-
-  test("a keeper stopped before its replay ran leaves the page to the next one", async () => {
+  test("a keeper stopped before its restore ran leaves the offer to the next mount", async () => {
     const store = memoryStore(toKept([{ id: 1, ...change("kept").edit }]).kept);
     const view = {} as Window;
-    let runs = 0;
+    const { runs, replay } = counting();
     let settle = () => undefined as void;
-    const run: Replay = () => {
-      runs++;
-      return { applied: [], skipped: [], waiting: [] };
-    };
-    const first = createKeeper({ log: createEditLog(), store, view, replay: async () => run, settled: () => new Promise((resolve) => (settle = () => resolve())) });
+    const first = createKeeper({ log: createEditLog(), store, view, replay, settled: () => new Promise((resolve) => (settle = () => resolve())) });
+    first.restore();
     first.stop();
     settle();
     await flush();
     await flush();
-    expect(runs).toBe(0);
-    const second = createKeeper({ log: createEditLog(), store, view, replay: async () => run, settled: async () => undefined });
-    await flush();
-    await flush();
-    expect(runs).toBe(1);
+    expect(runs()).toBe(0);
+    const second = createKeeper({ log: createEditLog(), store, view, replay, settled: async () => undefined });
+    expect(second.offered()).toBe(1);
     second.stop();
+  });
+
+  test("restore with nothing to make the edits again puts the offer back", async () => {
+    const store = memoryStore(toKept([{ id: 1, ...change("kept").edit }]).kept);
+    const keep = createKeeper({ log: createEditLog(), store, view: VIEW, replay: () => Promise.reject(new Error("offline")), settled: async () => undefined });
+    keep.restore();
+    await flush();
+    await flush();
+    expect(keep.offered()).toBe(1);
+    keep.stop();
   });
 
   test("an edit made in another window is not kept, also once that window's page went", () => {
@@ -454,12 +574,11 @@ describe("the keeper", () => {
     log.record(change("in frame", frame));
     frame.dispatchEvent(new Event("pagehide"));
     log.record(change("main"));
-    expect(readKept(store.value)?.edits.map((one) => one.after)).toEqual(["main"]);
-    expect(keep.kept()).toBe(1);
+    expect(afters(store)).toEqual(["main"]);
     keep.stop();
   });
 
-  test("with the page in devknobs' frame, an edit made there is kept, and kept edits are made again in the frame's page", async () => {
+  test("with the page in devknobs' frame, an edit made there is saved, and restored edits are made again in the frame's page", async () => {
     const store = memoryStore(toKept([{ id: 1, ...change("kept").edit }]).kept);
     const log = createEditLog();
     const top = { document: { title: "top" } } as unknown as Window;
@@ -472,6 +591,7 @@ describe("the keeper", () => {
       return { applied: into.list(), skipped: [], waiting: [] };
     };
     const keep = createKeeper({ log, store, view: top, replay: async () => run, settled: async () => undefined, frame: () => shown });
+    keep.restore();
     await flush();
     await flush();
     expect(docs.map((doc) => doc.title)).toEqual(["frame"]);
@@ -564,28 +684,18 @@ describe("the keeper", () => {
     });
   });
 
-  test("an edit too big to keep leaves the switch on, with a store that tells of its own writes", () => {
+  test("saves the first edits that fit in the caps, and an edit too big saves those before it, with a store that tells of its own writes", () => {
     const store = memoryStore(null);
     const log = createEditLog();
     const keep = createKeeper({ log, store, view: VIEW, settled: async () => undefined });
-    const subscribed = store.subscribe(() => undefined);
-    keep.set(true);
+    for (let at = 0; at < MAX_EDITS + 3; at++) log.record(change(String(at)));
+    expect(afters(store)).toHaveLength(MAX_EDITS);
+    log.undoAll();
+    log.record(change("small"));
     log.record({ ...change(""), edit: { kind: "html", target: { selector: "main" }, property: "html", before: "x".repeat(70 * 1024), after: "<main></main>" } });
     store.hear();
-    expect(keep.on()).toBe(true);
-    expect(keep.cut()).toBe(1);
-    subscribed();
-    keep.stop();
-  });
-
-  test("says how many edits are past the caps while on", () => {
-    const store = memoryStore({ v: 1, edits: [] });
-    const log = createEditLog();
-    const keep = createKeeper({ log, store, view: VIEW, settled: async () => undefined });
-    for (let at = 0; at < MAX_EDITS + 3; at++) log.record(change(String(at)));
-    expect(keep.cut()).toBe(3);
-    keep.set(false);
-    expect(keep.cut()).toBe(0);
+    expect(afters(store)).toEqual(["small"]);
+    expect(keep.offered()).toBe(0);
     keep.stop();
   });
 });

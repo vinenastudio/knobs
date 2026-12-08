@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { cssValue } from "../src/edit/css";
 import { createEditLog, type EditLog } from "../src/edit/log";
 import { diffText, promptText } from "../src/edit/text";
-import type { Keeper, Restored } from "../src/edit/keep";
-import { COPIED, createChanges, type Changes, keptLine, missedLine, NOT_COPIED, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
+import type { Keeper } from "../src/edit/keep";
+import { COPIED, createChanges, type Changes, missedLine, NOT_COPIED, offerLine, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
 import { Block, fakeCss } from "./edit-block";
 import { FakeNode, fake } from "./styles-dom";
 
@@ -160,41 +160,85 @@ describe("the changes", () => {
   });
 });
 
-describe("the line of edits kept after a reload", () => {
-  test("says how many were made again and lists those that were not", () => {
-    expect(keptLine(1, 0)).toBe("1 edit kept from before the reload");
-    expect(keptLine(4, 1)).toBe("4 edits kept from before the reload, 1 could not be found");
-    expect(missedLine({ edit: { kind: "text", target: { selector: "h1" }, property: "text", before: "a", after: "b" }, reason: "not found on the page" })).toBe("text on h1: not found on the page");
-    expect(missedLine({ edit: { kind: "css-value", target: { selector: "a`b" }, property: "padding", before: "1px", after: "2px" }, reason: "x" })).toBe('padding on "a`b": x');
-    expect(missedLine({ edit: "junk", reason: "not an edit knobs reads" })).toBe("not an edit knobs reads");
+/** A keeper with nothing to say, `parts` over it, and the way to tell the section it changed. */
+function stubKeeper(parts: Partial<Keeper> = {}): { keep: Keeper; tell(): void } {
+  const listeners = new Set<() => void>();
+  const keep: Keeper = {
+    known: () => true,
+    offered: () => 0,
+    restore: () => undefined,
+    dismiss: () => undefined,
+    missed: () => 0,
+    clearMissed: () => undefined,
+    waiting: () => [],
+    applyWaiting: () => undefined,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    stop: () => undefined,
+    ...parts,
+  };
+  return { keep, tell: () => listeners.forEach((listener) => listener()) };
+}
+
+/** The lines the section says over the diff. */
+function lines(node: FakeNode): string[] {
+  return node.find("changes-kept-line").map((one) => one.textContent);
+}
+
+describe("the edits offered after a reload", () => {
+  test("say how many in one line, singular too", () => {
+    expect(offerLine(5)).toBe("5 edits from before reload");
+    expect(offerLine(1)).toBe("1 edit from before reload");
+    expect(missedLine(3)).toBe("3 edits could not be restored");
+    expect(missedLine(1)).toBe("1 edit could not be restored");
   });
 
-  test("shows in the section with no change in force, and goes with the switch", () => {
-    let restored: Restored | null = { kept: 0, missed: [{ edit: { kind: "move", target: { selector: "li" }, property: "node", before: "a", after: "b", from: { parent: "ul", next: null }, to: { parent: "ul", next: "li" } }, reason: "gone" }] };
-    const listeners = new Set<() => void>();
-    const keep: Keeper = {
-      on: () => restored !== null,
-      set: () => undefined,
-      restored: () => restored,
-      known: () => true,
-      waiting: () => [],
-      applyWaiting: () => undefined,
-      kept: () => 0,
-      cut: () => 0,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-      stop: () => undefined,
-    };
+  test("show one line with restore and dismiss, with no change in force, and go once the offer ends", () => {
+    let offered = 5;
+    const { keep, tell } = stubKeeper({ offered: () => offered });
     changes = createChanges(log, () => true, true, keep);
     const node = fake(changes.node);
     expect(node.hidden).toBe(false);
-    expect(node.all().filter((one) => one.className === "changes-kept-line").map((one) => one.textContent)).toEqual(["0 edits kept from before the reload, 1 could not be found"]);
-    expect(node.all().filter((one) => one.className === "changes-missed").map((one) => one.textContent)).toEqual(["move on li: gone"]);
-    restored = null;
-    for (const listener of listeners) listener();
+    expect(lines(node)).toEqual(["5 edits from before reload restore dismiss"]);
+    expect(node.find("changes-restore")[0]?.tag).toBe("button");
+    offered = 0;
+    tell();
+    expect(lines(node)).toEqual([]);
     expect(node.hidden).toBe(true);
+  });
+
+  test("restore and dismiss only on the user's own click", () => {
+    const asked: string[] = [];
+    const { keep } = stubKeeper({ offered: () => 1, restore: () => void asked.push("restore"), dismiss: () => void asked.push("dismiss") });
+    changes = createChanges(log, () => true, true, keep);
+    const node = fake(changes.node);
+    const restore = control(node, "restore");
+    const dismiss = control(node, "dismiss");
+    restore.fire("click", { isTrusted: false, currentTarget: restore });
+    dismiss.fire("click", { isTrusted: false, currentTarget: dismiss });
+    restore.fire("click", { isTrusted: true, currentTarget: {} });
+    expect(asked).toEqual([]);
+    restore.fire("click", { isTrusted: true, currentTarget: restore });
+    dismiss.fire("click", { isTrusted: true, currentTarget: dismiss });
+    expect(asked).toEqual(["restore", "dismiss"]);
+  });
+
+  test("after a restore that missed some, say how many in one line, and clear it as the section goes", () => {
+    let missed = 2;
+    let cleared = 0;
+    const { keep, tell } = stubKeeper({ missed: () => missed, clearMissed: () => void cleared++ });
+    changes = createChanges(log, () => true, true, keep);
+    const node = fake(changes.node);
+    expect(lines(node)).toEqual(["2 edits could not be restored"]);
+    expect(node.find("changes-missed")).toEqual([]);
+    missed = 0;
+    tell();
+    expect(node.hidden).toBe(true);
+    changes.destroy();
+    changes = null;
+    expect(cleared).toBe(1);
   });
 });
 
@@ -206,18 +250,7 @@ describe("kept html edits that wait", () => {
       { kind: "hide" as const, target: { selector: "p" }, property: "hidden", before: null, after: "hidden" },
     ];
     let applied = 0;
-    const keep: Keeper = {
-      on: () => true,
-      set: () => undefined,
-      restored: () => ({ kept: 1, missed: [] }),
-      known: () => true,
-      waiting: () => waiting,
-      applyWaiting: () => void applied++,
-      kept: () => 0,
-      cut: () => 0,
-      subscribe: () => () => undefined,
-      stop: () => undefined,
-    };
+    const { keep } = stubKeeper({ waiting: () => waiting, applyWaiting: () => void applied++ });
     changes = createChanges(log, () => true, true, keep);
     const node = fake(changes.node);
     const head = node.all().find((one) => one.className.includes("changes-wait"));
@@ -258,18 +291,7 @@ describe("show all on a waiting edit", () => {
   test("moves the focus to the next show all, then to apply", () => {
     const long = (selector: string) => ({ kind: "html" as const, target: { selector }, property: "html", before: null, after: `<p>${"x".repeat(200)}</p>` });
     const waiting = [long("p"), long("q")];
-    const keep: Keeper = {
-      known: () => true,
-      on: () => true,
-      set: () => undefined,
-      restored: () => null,
-      waiting: () => waiting,
-      applyWaiting: () => undefined,
-      kept: () => 0,
-      cut: () => 0,
-      subscribe: () => () => undefined,
-      stop: () => undefined,
-    };
+    const { keep } = stubKeeper({ waiting: () => waiting });
     changes = createChanges(log, () => true, true, keep);
     const node = fake(changes.node);
     node.find("changes-show")[0]?.fire("click");

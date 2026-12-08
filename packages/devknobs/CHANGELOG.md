@@ -5,6 +5,7 @@
 - in the styles view, up and down arrows in a value field change the number at the caret, as in the browser's devtools: 1 a step, 10 with shift, 0.1 with alt. the unit stays, and the page shows each step right away. enter keeps it, esc puts the value back
 - picking an element shows its line in the elements tree right away, even on the first pick, and the tree takes the focus, so the arrows walk it
 - the suggestions under a css field always show in full, above the field where there is no room under it, and a value suggests the functions its property takes, such as `translate()` for `transform` or `linear-gradient()` for `background-image`. taking one puts the caret between its parentheses
+- Elements edits are always saved for the page, and the `keep edits after reload` switch is gone. after a reload nothing comes back on its own: the changes show `5 edits from before reload` with `restore` and `dismiss`. a new edit dismisses them too
 
 ## 0.7.7
 
