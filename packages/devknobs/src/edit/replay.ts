@@ -17,6 +17,7 @@
 import { rulesOf } from "../styles/collect";
 import { markupOf } from "../ui/domtree";
 import { type CssPlace, cssOff, cssOn, cssValue, offIn, sheetIdOf } from "./css";
+import { findElement, isScope } from "./find";
 import { attrEdit, deleteEdit, hideEdit, htmlEdit, moveEdit, nextElementOf, parseHtml, textEdit } from "./html";
 import { REASONS, type Replaying, readSavedEdit, type SavedEdit } from "./keep";
 import type { Change, Edit, EditLog, EditTarget } from "./log";
@@ -29,44 +30,12 @@ export const AFTER_MISSED = "an earlier edit it may depend on was not made";
 /** Edits that change which nodes stand where: one not made leaves the later ones on another page. */
 const STRUCTURE = new Set(["delete", "move", "html"]);
 
-/** What a step of a selector through shadow roots and frames goes into: grab writes `>>>` and `>>iframe>>`. */
-const JOIN = /\s*(>>>|>>iframe>>)\s*/;
-
 function isElement(node: unknown): node is Element {
   return typeof node === "object" && node !== null && Reflect.get(node, "nodeType") === 1;
 }
 
-function isScope(node: unknown): node is Document | ShadowRoot {
-  if (typeof node !== "object" || node === null) return false;
-  const type: unknown = Reflect.get(node, "nodeType");
-  return type === 9 || type === 11;
-}
-
 function hasStyle(element: Element): element is Element & ElementCSSInlineStyle {
   return "style" in element;
-}
-
-/** The element a selector grab wrote finds, through shadow roots and frames. Null where it finds none. */
-export function findElement(doc: Document, selector: string): Element | null {
-  const steps = selector.split(JOIN);
-  let scope: Document | ShadowRoot | null = doc;
-  let found: Element | null = null;
-  for (let at = 0; at < steps.length; at += 2) {
-    if (!scope) return null;
-    try {
-      found = scope.querySelector(steps[at] ?? "");
-    } catch {
-      return null;
-    }
-    if (!found) return null;
-    const join = steps[at + 1];
-    if (join === ">>>") scope = found.shadowRoot;
-    else if (join) {
-      const inner: unknown = Reflect.get(found, "contentDocument");
-      scope = isScope(inner) ? inner : null;
-    }
-  }
-  return found;
 }
 
 /** The element's text a `text` or `text 2` property names: its texts that are not blank, counted from 1. */

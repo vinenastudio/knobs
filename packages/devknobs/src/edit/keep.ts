@@ -306,6 +306,10 @@ export interface Keeper {
   set(on: boolean): void;
   /** How many saved edits from before the reload are offered, 0 with no offer. */
   offered(): number;
+  /** The saved edits offered, oldest first, none with no offer: what restore makes again. */
+  offeredEdits(): readonly SavedEdit[];
+  /** The document the page shows in now: devknobs' frame's while it shows the page. */
+  page(): Document;
   /** Make the offered edits again once the page settled, and end the offer. Only for a trusted click on the panel's own button. */
   restore(): void;
   /** Forget the offered edits, and end the offer. Only for a trusted click on the panel's own button. */
@@ -611,6 +615,8 @@ export function createKeeper(options: KeeperOptions): Keeper {
       tell();
     },
     offered: () => offer?.length ?? 0,
+    offeredEdits: () => offer ?? [],
+    page: shown,
     restore() {
       const list = offer;
       if (!list || pending) return;

@@ -3,7 +3,7 @@ import { cssValue } from "../src/edit/css";
 import { createEditLog, type EditLog } from "../src/edit/log";
 import { diffText, promptText } from "../src/edit/text";
 import type { Keeper } from "../src/edit/keep";
-import { COPIED, createChanges, type Changes, missedLine, NOT_COPIED, offerLine, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
+import { COPIED, createChanges, type Changes, missedLine, NOT_COPIED, offerChange, offerLine, shortSelector, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
 import { Block, fakeCss } from "./edit-block";
 import { FakeNode, fake } from "./styles-dom";
 
@@ -181,6 +181,8 @@ function stubKeeper(parts: Partial<Keeper> = {}): { keep: Keeper; tell(): void }
     on: () => true,
     set: () => undefined,
     offered: () => 0,
+    offeredEdits: () => [],
+    page: () => ({ querySelector: () => null }) as unknown as Document,
     restore: () => undefined,
     dismiss: () => undefined,
     missed: () => 0,
@@ -241,6 +243,81 @@ describe("the edits offered after a reload", () => {
     restore.fire("click", { isTrusted: true, currentTarget: restore });
     dismiss.fire("click", { isTrusted: true, currentTarget: dismiss });
     expect(asked).toEqual(["restore", "dismiss"]);
+  });
+
+  /** A page with these elements, each found by its selector. */
+  function page(elements: Record<string, { tagName: string; textContent: string }>): Document {
+    return { querySelector: (selector: string) => elements[selector] ?? null } as unknown as Document;
+  }
+
+  /** The rows of the offered edits, as their words. */
+  function rows(node: FakeNode): string[] {
+    return node.find("changes-offered-row").map((one) => one.textContent);
+  }
+
+  const color = (selector: string, before: string | null, after: string | null) => ({ kind: "css-value" as const, target: { selector }, property: "color", before, after });
+
+  test("list under the line each edit restore makes: the element on the page, or its selector not on it, and the change", () => {
+    const offered = [
+      color("p.lead", "#8a8a8a", "red"),
+      { kind: "attr" as const, target: { selector: "h1" }, property: "title", before: null, after: "Hi" },
+      color("body > main > section:nth-child(2) > div.card > span.price", "blue", null),
+    ];
+    const doc = page({
+      "p.lead": { tagName: "P", textContent: "\n  Reading at any size,   on any screen you have  " },
+      h1: { tagName: "H1", textContent: "" },
+    });
+    const { keep } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered, page: () => doc });
+    changes = createChanges(log, () => true, true, keep);
+    const node = fake(changes.node);
+    expect(lines(node)).toEqual(["3 edits from before reload restore dismiss"]);
+    expect(rows(node)).toEqual([
+      '<p> "Reading at any size, on any s…" color: (was #8a8a8a) → red',
+      '<h1> attribute title: (was not set) → "Hi"',
+      "…on:nth-child(2) > div.card > span.price (not on page) color: (was blue) → removed",
+    ]);
+    // Not on page is said in words, not only in a color.
+    expect(node.find("changes-offered-gone").map((one) => one.textContent)).toEqual(["(not on page)"]);
+    // Three or fewer: no button for more.
+    expect(node.find("changes-offered-more")).toEqual([]);
+  });
+
+  test("say the other kinds in a few words, page text as data", () => {
+    expect(offerChange({ kind: "html", target: { selector: "p" }, property: "html", before: "<p>a</p>", after: `<p>${"x".repeat(60)}</p>` })).toBe(
+      `html: (was <p>a</p>) → <p>${"x".repeat(36)}…`,
+    );
+    expect(offerChange({ kind: "text", target: { selector: "p" }, property: "text", before: "a\nb", after: "c" })).toBe('text: (was "a\\nb") → "c"');
+    expect(offerChange({ kind: "hide", target: { selector: "p" }, property: "hidden", before: null, after: "hidden" })).toBe("hide it");
+    expect(offerChange({ kind: "delete", target: { selector: "p" }, property: "delete", before: "<p>a</p>", after: null })).toBe("delete: <p>a</p>");
+    expect(
+      offerChange({ kind: "move", target: { selector: "p" }, property: "move", before: "main > p", after: "aside > p", from: { parent: "main", next: null }, to: { parent: "aside", next: null } }),
+    ).toBe("move it into aside, at its end");
+    expect(offerChange({ kind: "css-rule", target: { selector: "a" }, property: "rule", before: null, after: ".cta:hover" })).toBe("new rule .cta:hover { }");
+    expect(shortSelector("main > p")).toBe("main > p");
+  });
+
+  test("show the first three, and an `and N more` button that shows them all and fewer again", () => {
+    const offered = ["a", "b", "c", "d", "e"].map((one) => color(one, "blue", one));
+    const { keep, tell } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered });
+    changes = createChanges(log, () => true, true, keep);
+    const node = fake(changes.node);
+    expect(rows(node)).toHaveLength(3);
+    const more = node.find("changes-offered-more")[0];
+    if (!more) throw new Error("no more");
+    expect([more.tag, more.textContent, more.getAttribute("aria-expanded")]).toEqual(["button", "and 2 more", "false"]);
+    expect(more.getAttribute("aria-controls")).toBe(Reflect.get(node.find("changes-offered")[0] ?? {}, "id"));
+    more.fire("click");
+    expect(rows(node)).toEqual(["a", "b", "c", "d", "e"].map((one) => `${one} (not on page) color: (was blue) → ${one}`));
+    expect([more.textContent, more.getAttribute("aria-expanded"), more.focused]).toEqual(["show fewer", "true", true]);
+    more.fire("click");
+    expect(rows(node)).toHaveLength(3);
+    expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["and 2 more", "false"]);
+    // Restore and dismiss sit where they were.
+    expect(lines(node)).toEqual(["5 edits from before reload restore dismiss"]);
+    // The list goes with the line.
+    offered.length = 0;
+    tell();
+    expect([rows(node), node.find("changes-offered-more"), node.hidden]).toEqual([[], [], true]);
   });
 
   test("after a restore that missed some, say how many in one line, and clear it as the section goes", () => {

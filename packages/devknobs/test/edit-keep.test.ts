@@ -394,13 +394,25 @@ describe("the keeper", () => {
     second.stop();
   });
 
+  test("gives the page's document, the frame's while it shows the page", () => {
+    const page = {} as Document;
+    const framed = {} as Document;
+    let frame: Window | null = null;
+    const keep = createKeeper({ log: createEditLog(), store: memoryStore(null), view: { document: page } as Window, frame: () => frame, settled: async () => undefined });
+    expect(keep.page()).toBe(page);
+    frame = { document: framed } as Window;
+    expect(keep.page()).toBe(framed);
+    keep.stop();
+  });
+
   test("turned off in another tab ends the offer here", () => {
     const store = memoryStore(toKept([{ id: 1, ...change("a").edit }]).kept);
     const keep = createKeeper({ log: createEditLog(), store, view: VIEW, settled: async () => undefined });
     expect(keep.offered()).toBe(1);
+    expect(keep.offeredEdits().map((one) => one.after)).toEqual(["a"]);
     store.value = null;
     store.hear();
-    expect([keep.on(), keep.offered()]).toEqual([false, 0]);
+    expect([keep.on(), keep.offered(), keep.offeredEdits()]).toEqual([false, 0, []]);
     keep.stop();
   });
 
