@@ -5,10 +5,10 @@
  * lets the extensions any of them names send.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import process from "node:process";
-import { inboxDir, knobsHome, privateDirs, writeAtomic } from "./inbox";
+import { inboxDir, isItemId, knobsHome, privateDirs, releaseItem, writeAtomic } from "./inbox";
 
 export interface Session {
   pid: number;
@@ -85,7 +85,12 @@ export function handDir(claude: number): string {
   return join(knobsHome(), "hand", String(claude));
 }
 
-/** Remove the hand folders of Claude Code processes that no longer run. */
+/**
+ * Remove the hand folders of Claude Code processes that no longer run. An item
+ * handed to one and never shown goes back among the pending first, so another
+ * session gets it; one the hooks showed was delivered and stays claimed. Of
+ * two servers pruning at once, the one that removes a text releases its item.
+ */
 export function pruneHands(): void {
   const root = join(knobsHome(), "hand");
   let names: string[];
@@ -95,7 +100,23 @@ export function pruneHands(): void {
     return;
   }
   for (const name of names) {
-    if (/^\d+$/.test(name) && !alive(Number(name))) rmSync(join(root, name), { recursive: true, force: true });
+    if (!/^\d+$/.test(name) || alive(Number(name))) continue;
+    const dir = join(root, name);
+    let texts: string[] = [];
+    try {
+      texts = readdirSync(dir).filter((text) => text.endsWith(".txt") && isItemId(text.slice(0, -4)));
+    } catch {
+      // Removed by another server first.
+    }
+    for (const text of texts) {
+      try {
+        unlinkSync(join(dir, text));
+      } catch {
+        continue;
+      }
+      releaseItem(text.slice(0, -4));
+    }
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

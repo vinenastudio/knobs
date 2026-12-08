@@ -15,7 +15,7 @@ import process from "node:process";
 import { createInterface } from "node:readline";
 import { VERSION } from "../version";
 import { extraExtensionIds, hubPort, startHub } from "./http";
-import { claimItem, ensureInbox, inboxDir, isItemId, type Item, knobsHome, markDone, pendingItems, privateDirs, prune, takenItem, takenItems, writeAtomic } from "./inbox";
+import { claimItem, ensureInbox, inboxDir, isItemId, type Item, knobsHome, markDone, pendingItems, privateDirs, prune, takenItem, writeAtomic } from "./inbox";
 import { renderHand, renderItem, renderPending } from "./render";
 import { alive, claudeAbove, handDir, isLocalOrigin, liveSessions, orphanOwner, originOf, pruneHands, removeSession, type Session, saveSession } from "./sessions";
 
@@ -35,7 +35,7 @@ const TOOLS = [
   {
     name: "pending_items",
     description:
-      "List the items the user sent from the page for this session: those nobody has claimed yet, those handed to this session's hooks and not shown yet, and those whose claimer is gone. Id, page and first line each.",
+      "List the items the user sent from the page for this session: those nobody has claimed yet, and those handed to this session's hooks and not shown yet. A claimed item counts as delivered. Id, page and first line each.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -147,8 +147,6 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
   let ready = false;
   /** Whether an item may be this session's: sent to it, or to no session that still runs. */
   const forHere = (item: Item): boolean => item.to === undefined || item.to === process.pid || !alive(item.to);
-  /** The items nobody has claimed, and those whose taker is gone, oldest first. */
-  const open = (): Item[] => [...pendingItems(inbox), ...takenItems(inbox).filter((item) => gone(item.claimedBy))].sort((a, b) => (a.id < b.id ? -1 : 1));
   /** Write the text the hooks print for an item. */
   const handOver = (id: string, body: string): void => {
     if (!hand) return;
@@ -178,19 +176,20 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
   };
   // Channel mode: claim each item that is this session's and send it as a channel event. Hand mode: claim it and
   // hand it to the hooks; an item over the hooks' budget is handed as a line that says to call get_item.
-  // An item is this session's when it was sent here, or when its session or taker is gone and this is the
-  // folder's orphan owner, so one session gets each.
+  // An item is this session's when it was sent here, or when its session is gone and this is the folder's
+  // orphan owner, so one session gets each. A claimed item counts as delivered: only one a dead session's
+  // hooks never showed comes back, put back among the pending when its hand folder is pruned.
   const scan = (): void => {
     if (!ready || (!channel && !hand)) return;
     let owner: number | null | undefined;
-    for (const item of open()) {
+    for (const item of pendingItems(inbox)) {
       if (seen.has(item.id) || !forHere(item)) continue;
       if (item.to !== process.pid) {
         owner ??= orphanOwner(liveSessions(), inbox)?.pid ?? null;
         if (owner !== process.pid) continue;
       }
       seen.add(item.id);
-      const claim = claimItem(inbox, item.id, process.pid, gone);
+      const claim = claimItem(inbox, item.id, process.pid);
       if (!claim?.mine) continue;
       if (channel) write({ method: "notifications/claude/channel", params: { content: renderItem(claim.item), meta: { item_id: item.id, page: claim.item.page } } });
       else handOver(item.id, renderHand(claim.item));
@@ -207,12 +206,15 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
   } catch {
     log("no file events, polling only");
   }
-  const poll = setInterval(scan, POLL);
+  const poll = setInterval(() => {
+    pruneHands();
+    scan();
+  }, POLL);
   poll.unref();
 
   const call = (id: Id, params: unknown): void => {
     const name: unknown = typeof params === "object" && params !== null ? Reflect.get(params, "name") : undefined;
-    if (name === "pending_items") reply(id, text(renderPending([...open().filter(forHere), ...handed()].sort((a, b) => (a.id < b.id ? -1 : 1)))));
+    if (name === "pending_items") reply(id, text(renderPending([...pendingItems(inbox).filter(forHere), ...handed()].sort((a, b) => (a.id < b.id ? -1 : 1)))));
     else if (name === "get_item") {
       const itemId = stringArg(params, "id");
       const claim = isItemId(itemId) ? claimItem(inbox, itemId, process.pid, gone) : null;

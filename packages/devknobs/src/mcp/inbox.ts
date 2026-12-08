@@ -115,12 +115,24 @@ export function pendingItems(dir: string): Item[] {
     .filter((item): item is Item => item !== null);
 }
 
-/** The claimed items, oldest first. */
-export function takenItems(dir: string): Item[] {
-  const taken = join(dir, "taken");
-  return idsIn(taken)
-    .map((id) => readItem(join(taken, `${id}.json`)))
-    .filter((item): item is Item => item !== null);
+/** Put a claimed item back among the pending, in whichever inbox holds it. A rename, so of two releasers one moves it. */
+export function releaseItem(id: string): void {
+  if (!isItemId(id)) return;
+  const root = join(knobsHome(), "inbox");
+  let keys: string[];
+  try {
+    keys = readdirSync(root);
+  } catch {
+    return;
+  }
+  for (const key of keys) {
+    try {
+      renameSync(join(root, key, "taken", `${id}.json`), join(root, key, `${id}.json`));
+      return;
+    } catch {
+      // Not claimed in this inbox.
+    }
+  }
 }
 
 /** A claimed item, or null with none. */

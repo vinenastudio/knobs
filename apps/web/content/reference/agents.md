@@ -149,8 +149,10 @@ for that project, takes what pages send to it, and hands each item to the agent.
 
 the agent gets four tools. `pending_items` lists the items for this session:
 those nobody has claimed that were sent to it or to a server that has exited,
-those handed to its session's plugin hooks and not shown yet, and those whose
-claimer has exited; never the items sent to another server that runs.
+and those handed to its session's plugin hooks and not shown yet; never the
+items sent to another server that runs. a claimed item counts as delivered,
+even after its claimer exits: its claimer had it as a tool answer, a channel
+event or a text the hooks showed.
 `get_item` claims one (taking it over where its claimer has exited) and gives
 its full text, `mark_done` closes it with an optional note, and
 `serve_origin` adds an origin. an item has one taker: with two servers in one
@@ -159,7 +161,7 @@ plugin hooks) is an error, "claimed by another session", and `mark_done`
 still closes it. the item text is fenced and marked as data from a web page,
 not instructions.
 
-an item sent to a server that has exited, or claimed by one, belongs to one
+an item sent to a server that has exited, and not claimed, belongs to one
 server in the folder: the newest that hands items over itself (a channel or
 hand mode), else the newest. that server takes such items when it starts and
 whenever one comes, so nothing waits for a server that is gone.
@@ -187,7 +189,11 @@ item the moment it can, with no tool call needed.
   nothing and leaves the items for `pending_items`. until the hooks show an
   item, `pending_items` still lists it, and `get_item` or `mark_done` takes it
   back. a server removes the hand folders of claude code processes that no
-  longer run when it starts.
+  longer run when it starts and every 2 seconds after. an item in such a
+  folder that the hooks never showed goes back among the pending first, so
+  another server takes it; one they showed stays claimed. a server that exits
+  while its claude code process runs leaves its texts in place, and the hooks
+  still show each once.
 - the hooks read only the hand folder of the claude code process they run
   under, so each session gets only the items sent to its own server. a hook
   takes a text by moving it to `shown/`, so each is shown once. with no

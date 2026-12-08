@@ -59,8 +59,8 @@ mkdir -p .claude/skills && cp -R node_modules/@vinena/knobs/skills/knobs .claude
 the knobs mcp ships with the next release. it is an mcp server a coding agent
 starts in the project's folder. pages on localhost send items to it. the
 agent lists them with `pending_items`: the items for its session nobody has
-claimed, those handed to its session and not shown yet, and those whose
-claimer is gone. it reads one with `get_item` and closes it with
+claimed, and those handed to its session and not shown yet. a claimed item
+counts as delivered. it reads one with `get_item` and closes it with
 `mark_done`. a page whose origin no session serves goes to the only session
 running, and only when that session serves no origin at all.
 
