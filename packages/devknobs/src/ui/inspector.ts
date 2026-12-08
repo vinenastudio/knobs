@@ -231,8 +231,10 @@ export function createInspector(
     const now = needsFrame(state);
     if (now === framed) return;
     framed = now;
-    if (view) view.show(null);
-    else hold(null);
+    if (view) {
+      view.show(null);
+      view.refresh();
+    } else hold(null);
   });
 
   /** The frame loaded another page, and the element went with the old one. */

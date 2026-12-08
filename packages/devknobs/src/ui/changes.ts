@@ -20,7 +20,9 @@ import { type Keeper, readSavedEdit, type SavedEdit } from "../edit/keep";
 import type { EditLog } from "../edit/log";
 import { changeCount, data, diffLines, diffText, netChanges, placeLine, promptText, quoted } from "../edit/text";
 import { isMac } from "../engine/ua";
+import { collapse, descendantText } from "../grab/preview";
 import { button, el } from "./dom";
+import { cut } from "./domtree";
 import { comboLabel, withShift } from "./keys";
 
 /** What the copy buttons say for a moment after a copy, and after one that did not go. */
@@ -52,17 +54,13 @@ export const LABEL_TEXT_MAX = 30;
 export const OFFER_VALUE_MAX = 40;
 export const SELECTOR_MAX = 40;
 
-/** A text cut at its end to `max` characters, an ellipsis last. */
-function cutEnd(text: string, max: number): string {
-  const chars = [...text];
-  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : text;
-}
-
 /** An element as grab names it: its tag and the start of its text, `<p> "Reading at any size…"`. */
 export function elementLabel(element: Element): string {
   const tag = `<${element.tagName.toLowerCase()}>`;
-  const text = (element.textContent ?? "").slice(0, 1000).replace(/\s+/g, " ").trim();
-  return text === "" ? tag : `${tag} ${quoted(cutEnd(text, LABEL_TEXT_MAX))}`;
+  const parts: string[] = [];
+  descendantText(element, parts, LABEL_TEXT_MAX * 2);
+  const text = collapse(parts.join(" "));
+  return text === "" ? tag : `${tag} ${quoted(cut(text, LABEL_TEXT_MAX))}`;
 }
 
 /** A selector cut at its start where long, as its end names the element: `…main > p.lead`. */
@@ -74,8 +72,8 @@ export function shortSelector(selector: string): string {
 /** What an offered edit changes, in a few words: `color: (was #8a8a8a) → red`, `attribute title: (was not set) → "Hi"`. */
 export function offerChange(edit: SavedEdit): string {
   const { before, after } = edit;
-  const value = (text: string | null, absent: string): string => (text === null ? absent : data(cutEnd(text, OFFER_VALUE_MAX)));
-  const inQuotes = (text: string | null, absent: string): string => (text === null ? absent : quoted(cutEnd(text, OFFER_VALUE_MAX)));
+  const value = (text: string | null, absent: string): string => (text === null ? absent : data(cut(text, OFFER_VALUE_MAX)));
+  const inQuotes = (text: string | null, absent: string): string => (text === null ? absent : quoted(cut(text, OFFER_VALUE_MAX)));
   switch (edit.kind) {
     case "attr":
       return `attribute ${data(edit.property)}: (was ${inQuotes(before, "not set")}) → ${inQuotes(after, "removed")}`;
@@ -90,7 +88,7 @@ export function offerChange(edit: SavedEdit): string {
     case "move": {
       const to = edit.to;
       if (!to) return "move it";
-      return `move it into ${value(to.parent, "")}, ${to.next === null ? "at its end" : `before ${value(to.next, "")}`}`;
+      return `move it into ${shortSelector(to.parent)}, ${to.next === null ? "at its end" : `before ${shortSelector(to.next)}`}`;
     }
     case "css-rule":
       return before === null ? `new rule ${value(after, "")} { }` : `rule: (was ${value(before, "")}) → ${value(after, "removed")}`;
@@ -147,7 +145,7 @@ export function waitCut(edit: SavedEdit): boolean {
 /** A waiting edit's value as data, cut short unless `full`. */
 export function waitValue(edit: SavedEdit, full = false): string {
   const text = waitText(edit);
-  return data(!full && waitCut(edit) ? `${[...text].slice(0, WAIT_MAX - 1).join("")}…` : text);
+  return data(full ? text : cut(text, WAIT_MAX));
 }
 
 /** An edit that waits: `text on h1.title`, `padding on a.cta`. */
@@ -163,6 +161,8 @@ let made = 0;
 
 export interface Changes {
   node: HTMLElement;
+  /** Draw the offered edits again, against the page shown now. */
+  refresh(): void;
   destroy(): void;
 }
 
@@ -340,6 +340,9 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
 
   return {
     node,
+    refresh(): void {
+      if ((keep?.offered() ?? 0) > 0) draw();
+    },
     destroy(): void {
       gone = true;
       stop();

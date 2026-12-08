@@ -3,7 +3,7 @@ import { cssValue } from "../src/edit/css";
 import { createEditLog, type EditLog } from "../src/edit/log";
 import { diffText, promptText } from "../src/edit/text";
 import type { Keeper } from "../src/edit/keep";
-import { COPIED, createChanges, type Changes, missedLine, NOT_COPIED, offerChange, offerLine, shortSelector, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
+import { COPIED, createChanges, type Changes, elementLabel, missedLine, NOT_COPIED, offerChange, offerLine, shortSelector, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
 import { Block, fakeCss } from "./edit-block";
 import { FakeNode, fake } from "./styles-dom";
 
@@ -246,9 +246,51 @@ describe("the edits offered after a reload", () => {
   });
 
   /** A page with these elements, each found by its selector. */
-  function page(elements: Record<string, { tagName: string; textContent: string }>): Document {
+  function page(elements: Record<string, Element>): Document {
     return { querySelector: (selector: string) => elements[selector] ?? null } as unknown as Document;
   }
+
+  type Child = string | Element;
+  /** An element with these children, text or elements, as the label's walk reads them. */
+  function tagged(tagName: string, children: Child[] = [], attributes: Record<string, string> = {}): Element {
+    const childNodes = children.map((one) => (typeof one === "string" ? { nodeType: 3, textContent: one } : one));
+    return {
+      nodeType: 1,
+      tagName,
+      childNodes,
+      getAttribute: (name: string) => attributes[name] ?? null,
+      hasAttribute: (name: string) => name in attributes,
+    } as unknown as Element;
+  }
+
+  test("label an element by its own text: blocks apart, style and hidden text left out", () => {
+    const card = tagged("DIV", [tagged("STYLE", [".a{color:red}"]), tagged("H2", ["knobs"]), tagged("P", ["See your site"]), tagged("SPAN", ["secret"], { "aria-hidden": "true" })]);
+    expect(elementLabel(card)).toBe('<div> "knobs See your site"');
+    expect(elementLabel(tagged("SCRIPT", ["x()"]))).toBe("<script>");
+  });
+
+  test("move rows keep the end of the place they name", () => {
+    const parent = "body > main > section:nth-child(2) > div.card > ul.list";
+    const said = offerChange({ kind: "move", target: { selector: "li" }, property: "move", before: null, after: null, from: { parent: "main", next: null }, to: { parent, next: null } });
+    expect(said).toBe("move it into …ction:nth-child(2) > div.card > ul.list, at its end");
+  });
+
+  test("refresh redraws the rows against the page shown now, only while an offer shows", () => {
+    const offered = [color("p.lead", "blue", "red")];
+    let doc = page({});
+    let asked = 0;
+    const { keep } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered, page: () => (asked++, doc) });
+    changes = createChanges(log, () => true, true, keep);
+    const node = fake(changes.node);
+    expect(rows(node)).toEqual(["p.lead (not on page) color: (was blue) → red"]);
+    doc = page({ "p.lead": tagged("P", ["Hello"]) });
+    changes.refresh();
+    expect(rows(node)).toEqual(['<p> "Hello" color: (was blue) → red']);
+    offered.length = 0;
+    const before = asked;
+    changes.refresh();
+    expect(asked).toBe(before);
+  });
 
   /** The rows of the offered edits, as their words. */
   function rows(node: FakeNode): string[] {
@@ -264,8 +306,8 @@ describe("the edits offered after a reload", () => {
       color("body > main > section:nth-child(2) > div.card > span.price", "blue", null),
     ];
     const doc = page({
-      "p.lead": { tagName: "P", textContent: "\n  Reading at any size,   on any screen you have  " },
-      h1: { tagName: "H1", textContent: "" },
+      "p.lead": tagged("P", ["\n  Reading at any size,   on any screen you have  "]),
+      h1: tagged("H1"),
     });
     const { keep } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered, page: () => doc });
     changes = createChanges(log, () => true, true, keep);

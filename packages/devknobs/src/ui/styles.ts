@@ -1854,7 +1854,7 @@ s.css-decl, s.css-decl .css-var, s.css-decl .css-name { color: var(--faint); tex
 .changes-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .changes-missed { padding-left: var(--col-pad); font: 10.5px/1.5 var(--mono); color: var(--faint); overflow-wrap: anywhere; }
 /* The edits a restore makes again: the element in the diff's place color, what it changes in the text's. */
-.changes-offered { font: 10.5px/1.5 var(--mono); overflow-wrap: anywhere; }
+.changes-offered { max-height: 30vh; overflow: auto; font: 10.5px/1.5 var(--mono); overflow-wrap: anywhere; scrollbar-width: thin; }
 .changes-offered-row { padding-left: var(--col-pad); color: var(--fg); }
 .changes-offered-place, .changes-offered-gone { color: var(--faint); }
 .changes-offered-gone { font-style: italic; }
