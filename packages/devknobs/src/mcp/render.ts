@@ -24,13 +24,13 @@ export const BUDGET = 9000;
 
 /**
  * What the plugin's hooks show for an item handed to their session: the item
- * in full, or, where that is over `BUDGET`, `long` and a line to read it with
- * `get_item`.
+ * in full, or, where that is over `BUDGET`, a line to read it with
+ * `get_item`. The line names the id only: the page is the page's own text.
  */
-export function renderHand(item: Item): { text: string; long: boolean } {
+export function renderHand(item: Item): string {
   const full = `knobs: the user sent a change from the page in the browser.\n${renderItem(item)}`;
-  if (full.length <= BUDGET) return { text: full, long: false };
-  return { text: `knobs item ${item.id} from ${item.page} is long: call the knobs get_item tool with id ${item.id}`, long: true };
+  if (full.length <= BUDGET) return full;
+  return `knobs item ${item.id} is long: call the knobs get_item tool with id ${item.id}`;
 }
 
 /** The first line of a text, cut to `max` characters. */

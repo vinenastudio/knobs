@@ -22,6 +22,9 @@ export interface Session {
   started: number;
   /** The pid of the Claude Code process it runs under, the nearest `claude` above it, or null. The server hands its items to that session's hooks. */
   claude?: number | null;
+  /** Whether it hands each new item to its agent at once: as a channel event, or to its session's plugin hooks. */
+  channel?: boolean;
+  hand?: boolean;
 }
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/;
@@ -127,6 +130,7 @@ function readSession(file: string): Session | null {
     const origins: unknown = Reflect.get(raw, "origins");
     const started: unknown = Reflect.get(raw, "started");
     const extensions: unknown = Reflect.get(raw, "extensions");
+    const claude: unknown = Reflect.get(raw, "claude");
     if (!Number.isInteger(pid) || typeof cwd !== "string" || !Array.isArray(origins)) return null;
     return {
       pid: pid as number,
@@ -136,6 +140,9 @@ function readSession(file: string): Session | null {
       origins: origins.filter((origin): origin is string => typeof origin === "string"),
       extensions: Array.isArray(extensions) ? extensions.filter((id): id is string => typeof id === "string" && EXTENSION_ID_PATTERN.test(id)) : [],
       started: typeof started === "number" ? started : 0,
+      claude: Number.isInteger(claude) ? (claude as number) : null,
+      channel: Reflect.get(raw, "channel") === true,
+      hand: Reflect.get(raw, "hand") === true,
     };
   } catch {
     return null;
@@ -160,6 +167,16 @@ export function liveSessions(): Session[] {
     else removeSession(session.pid);
   }
   return live;
+}
+
+/**
+ * The session in an inbox that owns the items whose session is gone: the
+ * newest that hands items over itself (a channel, or hand mode), else the
+ * newest, whose agent pulls them with `pending_items`.
+ */
+export function orphanOwner(sessions: readonly Session[], inbox: string): Session | null {
+  const here = sessions.filter((session) => session.inbox === inbox).sort((a, b) => b.started - a.started);
+  return here.find((session) => session.channel === true || session.hand === true) ?? here[0] ?? null;
 }
 
 /**

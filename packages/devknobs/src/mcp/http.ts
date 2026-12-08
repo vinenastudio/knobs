@@ -22,6 +22,9 @@ export const MAX_BODY = 256 * 1024;
 /** The most an item's text may hold, in bytes. */
 export const MAX_TEXT = 32 * 1024;
 
+/** The longest page address an item may have, in characters. */
+export const MAX_PAGE = 2048;
+
 /** How many items one origin may send in `RATE_WINDOW` ms. */
 export const RATE = 30;
 export const RATE_WINDOW = 60_000;
@@ -98,6 +101,7 @@ export function parseItem(raw: string, requestOrigin: string | undefined): { ori
   const rawText: unknown = Reflect.get(body, "text");
   let page: string | null = null;
   if (typeof rawPage === "string" && originOf(rawPage)) page = new URL(rawPage).href;
+  if (page && page.length > MAX_PAGE) return "page too long";
   const origin = originOf(typeof rawOrigin === "string" ? rawOrigin : (page ?? requestOrigin ?? ""));
   if (!origin) return "bad origin";
   if (page && originOf(page) !== origin) return "origin mismatch";
@@ -141,16 +145,12 @@ export function handler(port: number, env: NodeJS.ProcessEnv = process.env, log:
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
         ...cors,
-        "Access-Control-Allow-Methods": "GET, POST",
+        "Access-Control-Allow-Methods": "POST",
         "Access-Control-Allow-Headers": "Content-Type",
         "Access-Control-Allow-Private-Network": "true",
         "Access-Control-Max-Age": "600",
       });
       res.end();
-      return;
-    }
-    if (path === "/sessions" && req.method === "GET") {
-      send(res, 200, { sessions: liveSessions().map((session) => ({ cwd: basename(session.cwd), origins: session.origins })) }, cors);
       return;
     }
     if (path !== "/items") {

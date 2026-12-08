@@ -4,9 +4,9 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { allowedHost, allowedOrigin, EXTENSION_ID, extensionIds, MAX_BODY, MAX_TEXT, parseItem, RATE, startHub } from "../src/mcp/http";
+import { allowedHost, allowedOrigin, EXTENSION_ID, extensionIds, MAX_BODY, MAX_PAGE, MAX_TEXT, parseItem, RATE, startHub } from "../src/mcp/http";
 import { inboxDir, pendingItems } from "../src/mcp/inbox";
-import { removeSession, route, type Session, saveSession, sessionsDir } from "../src/mcp/sessions";
+import { orphanOwner, removeSession, route, type Session, saveSession, sessionsDir } from "../src/mcp/sessions";
 
 let home = "";
 const before = process.env.HOME;
@@ -19,7 +19,7 @@ beforeAll(async () => {
   process.env.HOME = home;
   stop = startHub(port, { KNOBS_EXTENSION_IDS: "abcdefghijklmnopabcdefghijklmnop" });
   for (let i = 0; i < 50; i += 1) {
-    if ((await call("GET", "/sessions")).status === 200) break;
+    if ((await call("OPTIONS", "/items")).status === 204) break;
     await Bun.sleep(20);
   }
 });
@@ -90,6 +90,26 @@ describe("parseItem", () => {
     expect(parseItem(body({ origin: "http://localhost:3000", page: "http://localhost:3000/a" }), undefined)).toMatchObject({ origin: "http://localhost:3000", page: "http://localhost:3000/a" });
     expect(parseItem(body({ origin: "http://localhost:3000" }), undefined)).toMatchObject({ origin: "http://localhost:3000", page: "http://localhost:3000" });
   });
+
+  test("a page address over 2 KB is refused", () => {
+    const page = (length: number): string => `http://localhost:3000/${"a".repeat(length - "http://localhost:3000/".length)}`;
+    expect(parseItem(JSON.stringify({ type: "knobs.grab", text: "x", page: page(MAX_PAGE) }), undefined)).toMatchObject({ page: page(MAX_PAGE) });
+    expect(parseItem(JSON.stringify({ type: "knobs.grab", text: "x", page: page(MAX_PAGE + 1) }), undefined)).toBe("page too long");
+  });
+});
+
+describe("orphanOwner", () => {
+  const base = { cwd: "/a", origins: [], extensions: [] };
+  const pull: Session = { ...base, pid: 1, inbox: "in", started: 3 };
+  const hand: Session = { ...base, pid: 2, inbox: "in", started: 2, hand: true };
+  const channel: Session = { ...base, pid: 3, inbox: "in", started: 1, channel: true };
+  const elsewhere: Session = { ...base, pid: 4, inbox: "other", started: 4, hand: true };
+  test("the newest session in the inbox that hands items over itself, else the newest", () => {
+    expect(orphanOwner([pull, hand, channel, elsewhere], "in")).toBe(hand);
+    expect(orphanOwner([pull, channel], "in")).toBe(channel);
+    expect(orphanOwner([pull, elsewhere], "in")).toBe(pull);
+    expect(orphanOwner([elsewhere], "in")).toBeNull();
+  });
 });
 
 describe("checks", () => {
@@ -117,7 +137,7 @@ describe("checks", () => {
 describe("hub", () => {
   test("a rebound Host or a foreign Origin is refused", async () => {
     session(["http://localhost:3000"]);
-    expect((await call("GET", "/sessions", { Host: `evil.com:${port}` })).status).toBe(403);
+    expect((await call("POST", "/items", { ...json, Host: `evil.com:${port}` }, item("http://localhost:3000/"))).status).toBe(403);
     expect((await call("POST", "/items", { ...json, Origin: "https://evil.com" }, item("http://localhost:3000/"))).status).toBe(403);
     expect((await call("POST", "/items", { ...json, Origin: "chrome-extension://pppppppppppppppppppppppppppppppp" }, item("http://localhost:3000/"))).status).toBe(403);
   });
@@ -211,11 +231,9 @@ describe("hub", () => {
     removeSession(live.pid);
   });
 
-  test("GET /sessions shows folder names and origins only", async () => {
-    const one = session(["http://localhost:3000"]);
-    const answer = await call("GET", "/sessions");
-    const { sessions } = JSON.parse(answer.body);
-    expect(sessions).toEqual([{ cwd: one.cwd.split("/").at(-1), origins: ["http://localhost:3000"] }]);
+  test("there is no GET /sessions", async () => {
+    session(["http://localhost:3000"]);
+    expect((await call("GET", "/sessions")).status).toBe(404);
   });
 
   test("bodies over the cap, non-json and bad items are refused", async () => {

@@ -4,9 +4,10 @@
  * project's inbox, registers the session for the hub, tries to be the hub,
  * gives the agent four tools. With `--channel` (or `KNOBS_CHANNEL=1`) it
  * also claims each new item sent to it and tells the agent through a Claude
- * Code channel notification. Without it, under Claude Code, it claims each
- * new item sent to it and hands it to that session's plugin hooks, as a file
- * in `~/.knobs/hand/<claude pid>/` they print. Logs go to stderr only.
+ * Code channel notification. Without it, started by the plugin
+ * (`KNOBS_HAND=1`) under Claude Code, it claims each new item sent to it and
+ * hands it to that session's plugin hooks, as a file in
+ * `~/.knobs/hand/<claude pid>/` they print. Logs go to stderr only.
  */
 import { type FSWatcher, readdirSync, rmSync, watch } from "node:fs";
 import { join } from "node:path";
@@ -14,9 +15,9 @@ import process from "node:process";
 import { createInterface } from "node:readline";
 import { VERSION } from "../version";
 import { extraExtensionIds, hubPort, startHub } from "./http";
-import { claimItem, ensureInbox, inboxDir, isItemId, type Item, knobsHome, markDone, pendingIds, pendingItems, privateDirs, prune, takenItem, writeAtomic } from "./inbox";
+import { claimItem, ensureInbox, inboxDir, isItemId, type Item, knobsHome, markDone, pendingItems, privateDirs, prune, takenItem, takenItems, writeAtomic } from "./inbox";
 import { renderHand, renderItem, renderPending } from "./render";
-import { alive, claudeAbove, handDir, isLocalOrigin, liveSessions, originOf, pruneHands, removeSession, type Session, saveSession } from "./sessions";
+import { alive, claudeAbove, handDir, isLocalOrigin, liveSessions, orphanOwner, originOf, pruneHands, removeSession, type Session, saveSession } from "./sessions";
 
 /** The protocol revisions this server speaks, newest first. Not 2026-07-28: a channel server must not negotiate it. */
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -33,7 +34,8 @@ export const POLL = 2000;
 const TOOLS = [
   {
     name: "pending_items",
-    description: "List the items the user sent from the page that nobody has claimed yet: id, page and first line.",
+    description:
+      "List the items the user sent from the page for this session: those nobody has claimed yet, those handed to this session's hooks and not shown yet, and those whose claimer is gone. Id, page and first line each.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -123,11 +125,11 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
   const pruned = prune(inbox);
   if (pruned > 0) log(`pruned ${pruned} old items`);
   const claude = claudeOf(env);
-  const session: Session = { pid: process.pid, cwd, inbox, origins, extensions: extraExtensionIds(env), started: Date.now(), claude };
+  // Hand mode: started by the plugin under Claude Code, with no channel, the items go to that session's hooks through this folder.
+  const hand = !channel && claude !== null && env.KNOBS_HAND === "1" ? handDir(claude) : null;
+  const session: Session = { pid: process.pid, cwd, inbox, origins, extensions: extraExtensionIds(env), started: Date.now(), claude, channel, hand: hand !== null };
   saveSession(session);
   pruneHands();
-  // Hand mode: under Claude Code with no channel, the items go to that session's hooks through this folder.
-  const hand = !channel && claude !== null ? handDir(claude) : null;
   const handRoot = join(knobsHome(), "hand");
   if (hand) privateDirs(knobsHome(), handRoot, hand);
   const stopHub = startHub(hubPort(env), env, log);
@@ -141,22 +143,12 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
 
   /** Whether a claim's taker is a session that no longer runs. */
   const gone = (claimedBy: Item["claimedBy"]): boolean => typeof claimedBy === "number" && !alive(claimedBy);
-  const seen = new Set(pendingIds(inbox));
+  const seen = new Set<string>();
   let ready = false;
-  /**
-   * Whether a new item is this session's to hand over: one sent to it, or one
-   * whose session is gone. A channel takes those all; in hand mode only the
-   * newest session in this folder does, so one session gets each.
-   */
-  const isMine = (item: Item): boolean => {
-    if (item.to === process.pid) return true;
-    if (item.to !== undefined && alive(item.to)) return false;
-    if (channel) return true;
-    const newest = liveSessions()
-      .filter((one) => one.inbox === inbox)
-      .sort((a, b) => b.started - a.started)[0];
-    return newest?.pid === process.pid;
-  };
+  /** Whether an item may be this session's: sent to it, or to no session that still runs. */
+  const forHere = (item: Item): boolean => item.to === undefined || item.to === process.pid || !alive(item.to);
+  /** The items nobody has claimed, and those whose taker is gone, oldest first. */
+  const open = (): Item[] => [...pendingItems(inbox), ...takenItems(inbox).filter((item) => gone(item.claimedBy))].sort((a, b) => (a.id < b.id ? -1 : 1));
   /** Write the text the hooks print for an item. */
   const handOver = (id: string, body: string): void => {
     if (!hand) return;
@@ -184,22 +176,24 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
       .map((name) => takenItem(inbox, name.slice(0, -4)))
       .filter((item): item is Item => item !== null && item.claimedBy === process.pid);
   };
-  // Channel mode: claim each new item that is this session's and send it as a channel event. Hand mode: claim it
-  // and hand it to the hooks; an item over the hooks' budget is not claimed, and its line says to call get_item.
+  // Channel mode: claim each item that is this session's and send it as a channel event. Hand mode: claim it and
+  // hand it to the hooks; an item over the hooks' budget is handed as a line that says to call get_item.
+  // An item is this session's when it was sent here, or when its session or taker is gone and this is the
+  // folder's orphan owner, so one session gets each.
   const scan = (): void => {
     if (!ready || (!channel && !hand)) return;
-    for (const item of pendingItems(inbox)) {
-      if (seen.has(item.id) || !isMine(item)) continue;
-      seen.add(item.id);
-      const long = channel ? null : renderHand(item);
-      if (long?.long) {
-        handOver(item.id, long.text);
-        continue;
+    let owner: number | null | undefined;
+    for (const item of open()) {
+      if (seen.has(item.id) || !forHere(item)) continue;
+      if (item.to !== process.pid) {
+        owner ??= orphanOwner(liveSessions(), inbox)?.pid ?? null;
+        if (owner !== process.pid) continue;
       }
-      const claim = claimItem(inbox, item.id, process.pid);
+      seen.add(item.id);
+      const claim = claimItem(inbox, item.id, process.pid, gone);
       if (!claim?.mine) continue;
       if (channel) write({ method: "notifications/claude/channel", params: { content: renderItem(claim.item), meta: { item_id: item.id, page: claim.item.page } } });
-      else handOver(item.id, renderHand(claim.item).text);
+      else handOver(item.id, renderHand(claim.item));
     }
   };
   let soon: ReturnType<typeof setTimeout> | undefined;
@@ -218,7 +212,7 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
 
   const call = (id: Id, params: unknown): void => {
     const name: unknown = typeof params === "object" && params !== null ? Reflect.get(params, "name") : undefined;
-    if (name === "pending_items") reply(id, text(renderPending([...pendingItems(inbox), ...handed()].sort((a, b) => (a.id < b.id ? -1 : 1)))));
+    if (name === "pending_items") reply(id, text(renderPending([...open().filter(forHere), ...handed()].sort((a, b) => (a.id < b.id ? -1 : 1)))));
     else if (name === "get_item") {
       const itemId = stringArg(params, "id");
       const claim = isItemId(itemId) ? claimItem(inbox, itemId, process.pid, gone) : null;

@@ -50,9 +50,10 @@ interface Server {
 /**
  * Start a server. Not under Claude Code (`KNOBS_CLAUDE_PID=0`), unless
  * `underClaude`: then it runs under a shell named `claude`, found by its walk.
+ * Hand mode needs `KNOBS_HAND=1` too, as the plugin sets it.
  */
 function start(args: string[] = [], cwd = mkdtempSync(join(home, "project-")), env: Record<string, string> = {}, underClaude = false): Server {
-  const fullEnv = { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_PORT: String(port), KNOBS_CHANNEL: "", KNOBS_CLAUDE_PID: underClaude ? "" : "0", ...env };
+  const fullEnv = { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_PORT: String(port), KNOBS_CHANNEL: "", KNOBS_HAND: "", KNOBS_CLAUDE_PID: underClaude ? "" : "0", ...env };
   const child = underClaude
     ? spawn(join(bin, "claude"), ["-c", 'node "$0" mcp "$@"; true', join(built, "cli.js"), ...args], { cwd, env: fullEnv })
     : spawn("node", [join(built, "cli.js"), "mcp", ...args], { cwd, env: fullEnv });
@@ -109,7 +110,7 @@ function post(origin: string, page: string, text: string): Promise<Response> {
 async function hubUp(): Promise<void> {
   for (let i = 0; i < 250; i += 1) {
     try {
-      if ((await fetch(`http://127.0.0.1:${port}/sessions`)).ok) return;
+      if ((await fetch(`http://127.0.0.1:${port}/items`, { method: "OPTIONS" })).ok) return;
     } catch {
       // Not yet.
     }
@@ -232,7 +233,7 @@ describe("knobs mcp", () => {
     await Promise.all([exited(other), exited(server)]);
   });
 
-  test("two servers in one folder, no channel: one item, one taker", async () => {
+  test("two servers in one folder, no channel: each lists only its own items; one item, one taker", async () => {
     const cwd = mkdtempSync(join(home, "project-"));
     const first = start(["--origin", "http://localhost:3000"], cwd);
     const init = await initialize(first);
@@ -241,10 +242,12 @@ describe("knobs mcp", () => {
     const second = start(["--origin", "http://localhost:3000"], cwd);
     await initialize(second);
     await hubUp();
+    // The hub sends it to the newest session that serves the origin, the second; the first does not list it.
     expect((await post("http://localhost:3000", "http://localhost:3000/", "one taker")).status).toBe(200);
-    const listed = textOf(await first.request(2, "tools/call", { name: "pending_items", arguments: {} }));
+    const listed = textOf(await second.request(2, "tools/call", { name: "pending_items", arguments: {} }));
     const id = /(\d{13,}-[0-9a-f]{8}) http:\/\/localhost:3000\/ one taker/.exec(listed)?.[1] ?? "";
     expect(id).not.toBe("");
+    expect(textOf(await first.request(2, "tools/call", { name: "pending_items", arguments: {} }))).toBe("No pending items.");
     const answers = await Promise.all([
       first.request(3, "tools/call", { name: "get_item", arguments: { id } }),
       second.request(3, "tools/call", { name: "get_item", arguments: { id } }),
@@ -306,10 +309,10 @@ describe("knobs mcp", () => {
     const dead = join(hands, String(2 ** 22 + 12346));
     mkdirSync(dead, { recursive: true });
     const cwd = mkdtempSync(join(home, "project-"));
-    const a = start(["--origin", "http://localhost:3000"], cwd, {}, true);
+    const a = start(["--origin", "http://localhost:3000"], cwd, { KNOBS_HAND: "1" }, true);
     await initialize(a);
     await Bun.sleep(20);
-    const b = start(["--origin", "http://localhost:3000"], cwd, {}, true);
+    const b = start(["--origin", "http://localhost:3000"], cwd, { KNOBS_HAND: "1" }, true);
     await initialize(b);
     const claudeA = a.child.pid ?? 0;
     const claudeB = b.child.pid ?? 0;
@@ -354,20 +357,84 @@ describe("knobs mcp", () => {
     expect(textOf(await b.request(4, "tools/call", { name: "get_item", arguments: { id: orphan.id } }))).toContain("orphan");
     expect(existsSync(join(handB, `${orphan.id}.txt`))).toBe(false);
 
-    // A long item is not claimed: its line is shown once, then the waiter has nothing to wake for.
+    // A long item is claimed too, and its line, with the id only, is shown once; then the waiter has nothing to wake for.
     expect((await post("http://localhost:3000", "http://localhost:3000/", "z".repeat(9500))).status).toBe(200);
     const long = await hook("stop", claudeB, { KNOBS_STOP_WAIT_MS: "5000" }).done;
     expect(long.code).toBe(2);
-    const longId = /^knobs item (\S+) from http:\/\/localhost:3000\/ is long: call the knobs get_item tool with id \1\n$/.exec(long.stderr)?.[1] ?? "";
+    const longId = /^knobs item (\S+) is long: call the knobs get_item tool with id \1\n$/.exec(long.stderr)?.[1] ?? "";
     expect(longId).not.toBe("");
+    expect(JSON.parse(readFileSync(join(inboxDir(cwd), "taken", `${longId}.json`), "utf8")).claimedBy).toBe(serverB);
     expect(await hook("stop", claudeB, { KNOBS_STOP_WAIT_MS: "600" }).done).toMatchObject({ code: 0, stderr: "" });
-    expect(textOf(await b.request(5, "tools/call", { name: "pending_items", arguments: {} }))).toContain(longId);
+    expect(textOf(await b.request(5, "tools/call", { name: "pending_items", arguments: {} }))).not.toContain(longId);
+    expect(textOf(await a.request(5, "tools/call", { name: "get_item", arguments: { id: longId } }))).toContain("claimed by another session");
     expect(textOf(await b.request(6, "tools/call", { name: "get_item", arguments: { id: longId } }))).toContain("zzzz");
 
     a.child.stdin.end();
     b.child.stdin.end();
     expect(await Promise.all([exited(a), exited(b)])).toEqual([0, 0]);
   }, 20000);
+
+  test("under Claude Code without KNOBS_HAND (claude mcp add), the server hands nothing and leaves items unclaimed", async () => {
+    const server = start(["--origin", "http://localhost:5100"], undefined, {}, true);
+    await initialize(server);
+    const claude = server.child.pid ?? 0;
+    const pid = await serverUnder(claude);
+    await hubUp();
+    expect((await post("http://localhost:5100", "http://localhost:5100/", "left for pending_items")).status).toBe(200);
+    await Bun.sleep(2000 + 500);
+    expect(existsSync(join(home, ".knobs", "hand", String(claude)))).toBe(false);
+    expect(JSON.parse(readFileSync(join(home, ".knobs", "sessions", `${pid}.json`), "utf8"))).toMatchObject({ claude, hand: false, channel: false });
+    expect(readdirSync(join(inboxDir(server.cwd), "taken"))).toEqual([]);
+    expect(textOf(await server.request(2, "tools/call", { name: "pending_items", arguments: {} }))).toContain("left for pending_items");
+    server.child.stdin.end();
+    await exited(server);
+  }, 10000);
+
+  test("an orphan waiting when a hand server starts is handed to it; orphans go to the newest session that hands them over", async () => {
+    const cwd = mkdtempSync(join(home, "project-"));
+    const orphan = (text: string) => writeItem(inboxDir(cwd), { type: "knobs.grab", origin: "http://localhost:3000", page: "http://localhost:3000/", text, payload: null, to: 2 ** 22 + 12345 });
+    const early = orphan("before start");
+    const a = start([], cwd, { KNOBS_HAND: "1" }, true);
+    await initialize(a);
+    const handA = join(home, ".knobs", "hand", String(a.child.pid));
+    await until(() => existsSync(join(handA, `${early.id}.txt`)));
+    // B is newer but only pulls, so A, which hands items over, still owns the orphans.
+    const b = start([], cwd);
+    await initialize(b);
+    const late = orphan("after b");
+    await until(() => existsSync(join(handA, `${late.id}.txt`)));
+    // Both are claimed by A, which runs, so B does not list them.
+    expect(textOf(await b.request(2, "tools/call", { name: "pending_items", arguments: {} }))).toBe("No pending items.");
+    expect(textOf(await a.request(2, "tools/call", { name: "pending_items", arguments: {} }))).toContain("after b");
+    a.child.stdin.end();
+    b.child.stdin.end();
+    await Promise.all([exited(a), exited(b)]);
+  }, 15000);
+
+  test("an item a hand server claimed is back in play when that server and its claude die", async () => {
+    const cwd = mkdtempSync(join(home, "project-"));
+    const a = start(["--origin", "http://localhost:5200"], cwd, { KNOBS_HAND: "1" }, true);
+    await initialize(a);
+    const claudeA = a.child.pid ?? 0;
+    const serverA = await serverUnder(claudeA);
+    await hubUp();
+    expect((await post("http://localhost:5200", "http://localhost:5200/", "survives a crash")).status).toBe(200);
+    const handA = join(home, ".knobs", "hand", String(claudeA));
+    await until(() => existsSync(handA) && readdirSync(handA).some((name) => name.endsWith(".txt")));
+    const id = (readdirSync(handA).find((name) => name.endsWith(".txt")) ?? "").slice(0, -4);
+    expect(JSON.parse(readFileSync(join(inboxDir(cwd), "taken", `${id}.json`), "utf8")).claimedBy).toBe(serverA);
+    // The server dies without a word, then its claude.
+    process.kill(serverA, "SIGKILL");
+    await exited(a);
+    const b = start([], cwd);
+    await initialize(b);
+    expect(textOf(await b.request(2, "tools/call", { name: "pending_items", arguments: {} }))).toContain(`${id} http://localhost:5200/ survives a crash`);
+    expect(textOf(await b.request(3, "tools/call", { name: "get_item", arguments: { id } }))).toContain("survives a crash");
+    expect(JSON.parse(readFileSync(join(inboxDir(cwd), "taken", `${id}.json`), "utf8")).claimedBy).toBe(b.child.pid);
+    expect(existsSync(handA)).toBe(false);
+    b.child.stdin.end();
+    await exited(b);
+  }, 15000);
 
   test("a channel server under Claude Code sends channel events and hands nothing", async () => {
     const server = start(["--origin", "http://localhost:5000", "--channel"], undefined, {}, true);

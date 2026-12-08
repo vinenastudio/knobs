@@ -108,15 +108,18 @@ function idsIn(dir: string): string[] {
   }
 }
 
-/** The ids of the items nobody has claimed, oldest first. */
-export function pendingIds(dir: string): string[] {
-  return idsIn(dir);
-}
-
 /** The items nobody has claimed, oldest first. */
 export function pendingItems(dir: string): Item[] {
   return idsIn(dir)
     .map((id) => readItem(join(dir, `${id}.json`)))
+    .filter((item): item is Item => item !== null);
+}
+
+/** The claimed items, oldest first. */
+export function takenItems(dir: string): Item[] {
+  const taken = join(dir, "taken");
+  return idsIn(taken)
+    .map((id) => readItem(join(taken, `${id}.json`)))
     .filter((item): item is Item => item !== null);
 }
 

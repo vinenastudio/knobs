@@ -109,13 +109,9 @@ mkdir -p .claude/skills && cp -R node_modules/@vinena/knobs/skills/knobs .claude
 
 ## the knobs mcp
 
-`npx @vinena/knobs mcp` is an mcp server (stdio) that a coding agent starts in
-the project's folder. it keeps an inbox for that project, takes what pages send
-to it, and hands each item to the agent. for claude code:
-
-```sh
-claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
-```
+`npx @vinena/knobs mcp`, which ships with the next release, is an mcp server
+(stdio) that a coding agent starts in the project's folder. it keeps an inbox
+for that project, takes what pages send to it, and hands each item to the agent.
 
 - the inbox is `~/.knobs/inbox/<id>/`, where the id is a short hash of the
   project's folder. each item is one json file, with `to`, the pid of the
@@ -125,8 +121,9 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
   are the user's only (0700), and so are the files (0600).
 - each running server writes `~/.knobs/sessions/<pid>.json` with its folder,
   the page origins it serves, the extension ids in its
-  `KNOBS_EXTENSION_IDS` and `claude`, the pid of the claude code process it
-  runs under (null outside claude code), and removes it when it exits.
+  `KNOBS_EXTENSION_IDS`, `claude`, the pid of the claude code process it
+  runs under (null outside claude code), and `channel` and `hand`, whether
+  it hands items over itself, and removes it when it exits.
 - the origins a server serves come from `--origin <url>` (repeat it),
   `KNOBS_ORIGINS` (a comma list) and the `serve_origin` tool.
 - one server at a time listens on `http://127.0.0.1:47816` (`KNOBS_PORT` to
@@ -137,8 +134,8 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
   origin, or of the only server running when it serves no origin at all. a
   server that serves other origins never gets it: with none that fits it answers 409
   `{ "error": "no session" }`, else `{ "ok": true, "session": { "cwd" } }`,
-  where `cwd` is the folder's name only. `GET /sessions` lists each server's
-  folder name and origins.
+  where `cwd` is the folder's name only. a `page` over 2 KB gets 400
+  `{ "error": "page too long" }`.
 - it answers only requests to `127.0.0.1:<port>` or `localhost:<port>`, from
   pages on localhost, 127.0.0.1, `[::1]` or a `.localhost` name, from the
   knobs extension (more extension ids in `KNOBS_EXTENSION_IDS` of any running
@@ -150,17 +147,26 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
 - it is for a machine with one user. any process on it can post to the port,
   so other users of the same machine could send items to your agent.
 
-the agent gets four tools: `pending_items` lists the items nobody has claimed,
-`get_item` claims one and gives its full text, `mark_done` closes it with an
-optional note, and `serve_origin` adds an origin. an item has one taker: with
-two servers in one folder, `get_item` on an item the other claimed (or handed
-to its session's plugin hooks) is an error, "claimed by another session", and
-`mark_done` still closes it. the item text is fenced and marked as data from a
-web page, not instructions.
+the agent gets four tools. `pending_items` lists the items for this session:
+those nobody has claimed that were sent to it or to a server that has exited,
+those handed to its session's plugin hooks and not shown yet, and those whose
+claimer has exited; never the items sent to another server that runs.
+`get_item` claims one (taking it over where its claimer has exited) and gives
+its full text, `mark_done` closes it with an optional note, and
+`serve_origin` adds an origin. an item has one taker: with two servers in one
+folder, `get_item` on an item the other claimed (or handed to its session's
+plugin hooks) is an error, "claimed by another session", and `mark_done`
+still closes it. the item text is fenced and marked as data from a web page,
+not instructions.
+
+an item sent to a server that has exited, or claimed by one, belongs to one
+server in the folder: the newest that hands items over itself (a channel or
+hand mode), else the newest. that server takes such items when it starts and
+whenever one comes, so nothing waits for a server that is gone.
 
 with `--channel` (or `KNOBS_CHANNEL=1`), the server is a claude code channel:
-it declares the `claude/channel` capability, claims each new item sent to it
-(or to a server that has exited) and sends it as a channel event
+it declares the `claude/channel` capability, claims each item sent to it (and
+those it owns from servers that have exited) and sends it as a channel event
 (`notifications/claude/channel`). without it there are no channel events, and
 the items come through `pending_items` or the plugin's hooks.
 
@@ -172,14 +178,16 @@ item the moment it can, with no tool call needed.
 
 - the plugin's mcp server is `npx -y @vinena/knobs@<version> mcp`, pinned to
   the version of knobs the plugin ships with, run for the project claude code
-  has open (`CLAUDE_PROJECT_DIR`).
-- the server does the routing. a server that runs under claude code (its
-  `claude` is not null) and is no channel claims each new item sent to it, or
-  sent to a server that has exited when it is the newest session in the
-  folder, and writes the text to show in `~/.knobs/hand/<claude pid>/<id>.txt`
-  (0700 folders, 0600 files). until the hooks show it, `pending_items` still
-  lists it, and `get_item` or `mark_done` takes it back. a server removes the
-  hand folders of claude code processes that no longer run when it starts.
+  has open (`CLAUDE_PROJECT_DIR`), with `KNOBS_HAND=1`.
+- the server does the routing. a server in hand mode (`KNOBS_HAND=1`, under
+  claude code, so its `claude` is not null, and no channel) claims each item
+  sent to it, and those it owns from servers that have exited, and writes the
+  text to show in `~/.knobs/hand/<claude pid>/<id>.txt` (0700 folders, 0600
+  files). a server added without the plugin has no `KNOBS_HAND`, hands
+  nothing and leaves the items for `pending_items`. until the hooks show an
+  item, `pending_items` still lists it, and `get_item` or `mark_done` takes it
+  back. a server removes the hand folders of claude code processes that no
+  longer run when it starts.
 - the hooks read only the hand folder of the claude code process they run
   under, so each session gets only the items sent to its own server. a hook
   takes a text by moving it to `shown/`, so each is shown once. with no
@@ -190,9 +198,9 @@ item the moment it can, with no tool call needed.
   with the line to make the change now and call `mark_done` with the id.
   claude code takes at most 10,000 characters of context from a hook, so a
   hook hands over texts, oldest first, while they stay under about 9,000; the
-  rest wait for the next hook. an item longer than that alone is not claimed:
-  its text is the line `knobs item <id> from <page> is long: call the
-knobs get_item tool with id <id>`, shown once like the others.
+  rest wait for the next hook. an item longer than that alone is still
+  claimed, and its text is the line `knobs item <id> is long: call the knobs
+get_item tool with id <id>`, shown once like the others.
 - the hooks do nothing in a subagent (a hook input with `agent_id`): the
   items go to the main session.
 - when claude stops (`Stop`, run in the background with `asyncRewake` and a
