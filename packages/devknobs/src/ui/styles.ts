@@ -1816,6 +1816,9 @@ s.css-decl, s.css-decl .css-var, s.css-decl .css-name { color: var(--faint); tex
 .ac-item { padding: 0 var(--col-pad); overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .ac-item:hover { background: var(--card); }
 .ac-item[aria-selected="true"] { background: var(--pick); }
+/* The rest of the suggestion marked, in grey right after the caret: the field
+   ends one character past what it holds, so it steps back into that room. */
+.ac-ghost { margin-left: -1ch; white-space: pre; color: var(--faint); pointer-events: none; }
 /* The line that adds a rule stands under the blocks, as the start of one. */
 .css-new-rule { justify-self: start; padding: 2px var(--view-end) 2px var(--view-start); }
 .css-rule-adding { padding: 2px var(--view-end) 2px var(--view-start); }

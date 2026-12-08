@@ -659,6 +659,8 @@ describe("a view's chrome", () => {
     ".css-swatch",
     // The line that adds a property, in from the gutter a declaration's checkbox stands in.
     ".css-add, .css-adding",
+    // The grey rest of a suggestion, back into the room its field keeps after the caret.
+    ".ac-ghost",
     ".bm-name",
     ".bm-v",
     ".bm-content",

@@ -933,7 +933,12 @@ export function createStylesView(context: StylesContext, page: StylesPage = PAGE
       own.append(set);
       return { node: set, label: name, lines: made };
     });
-    if (addTo && editor) own.append(editor.addLine(addTo));
+    const addLine = addTo && editor ? editor.addLine(addTo) : null;
+    if (addLine) own.append(addLine);
+    // A click on the list's empty space adds a property, as on a block's in the advanced mode.
+    if (editor && (groups.length > 0 || addTo)) {
+      editor.emptyClicks(own, addLine, addTo, sets.flatMap((set) => set.lines.map((one) => one.node)));
+    }
     const nodes = [own];
     const rules: Built[] = [];
     if (editor && pseudo === null) {

@@ -1,33 +1,39 @@
 /**
- * The suggestions of the styles view's fields, as the browsers' tools have
+ * The suggestions of the styles view's fields, as Chrome's DevTools has
  * them: under a property's name, every property the browser knows and the
- * custom properties the page sets; under a value, the keywords and the
- * functions the browser takes for that property, named colors where it takes
- * a color, `var()` of each custom property, and the global keywords; inside a
- * function's parens, `var()` of each custom property, and named colors where
- * the function takes a color. What the browser knows is asked of it, never
- * listed here: the names come from a style's own keys, and a keyword or a
- * function shows only where `CSS.supports` takes it. A function shows as
- * `translate()`, and taken it leaves the caret between its parens. The list
- * opens as the field is typed in, filtered by what was typed, its start
- * first, and whole as an empty field gets the focus. It opens under the
- * field, or over it where the room under it that shows is too short, and is
- * never taller than the room on its side:
+ * custom properties the page sets; under a value, the keywords the browser
+ * takes for that property, the functions DevTools suggests for it, named
+ * colors where it takes a color, and the global keywords; inside `var(`, the
+ * custom properties, each with its `)`; inside another function's parens,
+ * named colors where the function takes a color. What the browser knows is
+ * asked of it: the names come from a style's own keys, and a keyword shows
+ * only where `CSS.supports` takes it. The functions and their default
+ * arguments are DevTools' own (`cssdefaults.ts`): the list shows `translate`,
+ * and the grey text after the caret, the value tried on the page and the one
+ * taken are `translate(10px, 10px)`, its arguments selected once it goes in,
+ * for the arrow keys to step.
  *
- *   ↑ ↓      mark one in the list     ↩ Tab   take the one marked, then the field goes on
- *   esc      close the list           click   take it, the field stays open
+ * The list opens as the field is typed in, filtered by what was typed, its
+ * start first, the first marked, and whole, none marked, as an empty field
+ * gets the focus. A word that is the start of only one suggestion shows no
+ * list, only the grey text. It opens under the field, or over it where the
+ * room under it that shows is too short, and is never taller than the room
+ * on its side:
  *
- * None is marked as the list opens. With none marked, ↩ and Tab take the
- * first only where it completes the word typed: a number, a `#` color or an
- * empty field keeps what was typed. ↩ in an empty field takes from the list
- * only once it was moved in.
+ *   ↑ ↓      mark one in the list        ↩ Tab   take the one marked, then the field goes on
+ *   → end    take it, the field stays    (       take a function typed whole, the field stays
+ *   esc      close the list              click   take it, the field stays open
+ *   ⌃space   open the list
+ *
+ * A number or a `#` color is a value of its own: typed, it marks none.
  *
  * To use it:
  *
- *   const auto = autocomplete(input, (inside) => valueSuggestions("display", browserCss(element), inside), "value");
+ *   const auto = autocomplete(input, (inside) => valueSuggestions("display", browserCss(element), inside), "value", (text) => trial.set(text));
  *   if (auto.key(event)) return; auto.close();
  */
 
+import { FUNCTION_PRESETS, KEYWORD_PRESETS, LITERALS } from "./cssdefaults";
 import { el } from "./dom";
 
 /** The keywords every property takes. */
@@ -83,95 +89,45 @@ export const NAMED_COLORS = (
 ).split(" ");
 
 /**
- * The functions values take, each with an argument the browser takes, so
- * `CSS.supports` can say which properties take it. A function shows as its
- * name and empty parens. `var()` is not here: each custom property is a
- * suggestion of its own.
+ * A suggestion: the word the list shows, the text it puts in the field, and
+ * what of that text is selected once it went in, `start` to `end`, a caret
+ * where the two are one.
  */
-export const FUNCTIONS = [
-  "translate(0)",
-  "translateX(0)",
-  "translateY(0)",
-  "translateZ(0)",
-  "translate3d(0,0,0)",
-  "rotate(0deg)",
-  "rotateX(0deg)",
-  "rotateY(0deg)",
-  "rotateZ(0deg)",
-  "rotate3d(0,0,1,0deg)",
-  "scale(1)",
-  "scaleX(1)",
-  "scaleY(1)",
-  "scaleZ(1)",
-  "scale3d(1,1,1)",
-  "skew(0deg)",
-  "skewX(0deg)",
-  "skewY(0deg)",
-  "matrix(1,0,0,1,0,0)",
-  "matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)",
-  "perspective(0)",
-  "calc(1px)",
-  "min(1px)",
-  "max(1px)",
-  "clamp(1px,1px,1px)",
-  "round(1px,1px)",
-  "mod(1px,1px)",
-  "rem(1px,1px)",
-  "abs(1px)",
-  "calc-size(auto,size)",
-  "anchor(--a top)",
-  "anchor-size(width)",
-  "env(safe-area-inset-top)",
-  "rgb(0 0 0)",
-  "rgba(0,0,0,0)",
-  "hsl(0 0% 0%)",
-  "hsla(0,0%,0%,0)",
-  "hwb(0 0% 0%)",
-  "lab(0 0 0)",
-  "lch(0 0 0)",
-  "oklab(0 0 0)",
-  "oklch(0 0 0)",
-  "color(srgb 0 0 0)",
-  "color-mix(in srgb, red, blue)",
-  "light-dark(red, blue)",
-  "linear-gradient(red, blue)",
-  "radial-gradient(red, blue)",
-  "conic-gradient(red, blue)",
-  "repeating-linear-gradient(red, blue 1px)",
-  "repeating-radial-gradient(red, blue 1px)",
-  "repeating-conic-gradient(red, blue 1deg)",
-  "url(a)",
-  "image-set(url(a) 1x)",
-  "blur(0)",
-  "brightness(1)",
-  "contrast(1)",
-  "drop-shadow(0 0 0 red)",
-  "grayscale(0)",
-  "hue-rotate(0deg)",
-  "invert(0)",
-  "opacity(1)",
-  "saturate(1)",
-  "sepia(0)",
-  "cubic-bezier(0,0,1,1)",
-  "steps(1)",
-  "linear(0, 1)",
-  "repeat(1, 1fr)",
-  "minmax(0, 1fr)",
-  "fit-content(1px)",
-  "attr(a)",
-  "counter(a)",
-  "counters(a, '.')",
-  "symbols(cyclic '*')",
-  "inset(0)",
-  "circle(1px)",
-  "ellipse(1px 1px)",
-  "polygon(0 0)",
-  "path('M0 0')",
-  "rect(0 0 0 0)",
-  "xywh(0 0 1px 1px)",
-  "scroll()",
-  "view()",
-];
+export interface Suggestion {
+  title: string;
+  text: string;
+  start: number;
+  end: number;
+}
+
+/**
+ * A suggestion from DevTools' preset text, whose pipes mark what is selected
+ * once it went in, as its `getValuePreset` reads them. Where it has no pipes,
+ * the caret goes at its end, where DevTools would put it at the start.
+ */
+export function suggestion(title: string, raw = title): Suggestion {
+  const text = raw.replace(/\|/g, "");
+  const first = raw.indexOf("|");
+  if (first < 0) return { title, text, start: text.length, end: text.length };
+  const last = raw.lastIndexOf("|");
+  return { title, text, start: first, end: first === last ? last : last - 1 };
+}
+
+/** What a word of the list puts in the field under a property: DevTools' preset for the two, as it names the property, else the word. */
+export function presetFor(property: string, title: string): Suggestion {
+  const call = Object.hasOwn(FUNCTION_PRESETS, title) ? FUNCTION_PRESETS[title] : undefined;
+  if (call?.properties.includes(property)) return suggestion(title, call.raw);
+  const word = Object.hasOwn(KEYWORD_PRESETS, property) ? KEYWORD_PRESETS[property]?.[title] : undefined;
+  return suggestion(title, word ?? title);
+}
+
+/** The words of the list that have a preset under a property, as DevTools suggests them for it. */
+function presetWords(property: string): string[] {
+  const calls = Object.entries(FUNCTION_PRESETS).flatMap(([title, call]) => (call.properties.includes(property) ? [title] : []));
+  const words = Object.hasOwn(KEYWORD_PRESETS, property) ? Object.keys(KEYWORD_PRESETS[property] ?? {}) : [];
+  const literals = Object.hasOwn(LITERALS, property) ? (LITERALS[property] ?? []) : [];
+  return [...calls, ...words, ...literals];
+}
 
 /** The functions whose arguments take a color, where the named colors are suggested inside the parens. */
 const COLOR_ARGUMENTS = new Set([
@@ -313,28 +269,29 @@ export function nameSuggestions(world: CssWorld): string[] {
 const ANY_WORD = "devknobs-any-word";
 
 /**
- * What a property's value may be: its keywords and functions, in one
- * alphabetical run, named colors where it takes a color, `var()` of each
- * custom property, and the global keywords. Inside the parens of a function,
- * `inside` names it (empty for bare parens): then `var()` of each custom
- * property, with the named colors where the function takes a color, and no
- * more, as a function's own grammar is not known here. None for a property
- * the browser does not know.
+ * What a property's value may be: its keywords and the functions DevTools
+ * suggests for it, in one alphabetical run, named colors where it takes a
+ * color, and the global keywords; for a custom property, the named colors
+ * and the global keywords. Inside the parens of a function, `inside` names
+ * it (empty for bare parens): inside `var(`, the custom properties, each
+ * taken with the `)` that closes it; inside another, the named colors where
+ * the function takes a color, and no more, as a function's own grammar is
+ * not known here. None for a property the browser does not know.
  */
-export function valueSuggestions(property: string, world: CssWorld, inside: string | null = null): string[] {
+export function valueSuggestions(property: string, world: CssWorld, inside: string | null = null): Suggestion[] {
   const name = property.trim().toLowerCase();
-  const vars = world.customs().map((custom) => `var(${custom})`);
   const custom = name.startsWith("--");
   if (!custom && !world.supports(name, "inherit")) return [];
-  if (inside !== null) return [...vars, ...(COLOR_ARGUMENTS.has(inside) ? NAMED_COLORS : [])];
-  if (custom) return [...vars, ...GLOBAL_KEYWORDS];
+  if (inside === "var") return world.customs().map((one) => ({ title: one, text: `${one})`, start: one.length + 1, end: one.length + 1 }));
+  if (inside !== null) return (COLOR_ARGUMENTS.has(inside) ? NAMED_COLORS : []).map((one) => suggestion(one));
+  if (custom) return [...NAMED_COLORS, ...GLOBAL_KEYWORDS].map((one) => suggestion(one));
   const anyWord = world.supports(name, ANY_WORD);
   const own = NAMED_KEYWORDS[name] ?? [];
   const words = anyWord ? own : [...new Set([...KEYWORDS, ...own])].filter((word) => world.supports(name, word));
-  const functions = FUNCTIONS.filter((sample) => world.supports(name, sample)).map((sample) => `${sample.slice(0, sample.indexOf("("))}()`);
-  const keywords = anyWord ? [...words, ...functions] : [...words, ...functions].sort();
+  const all = [...new Set([...words, ...presetWords(name)])];
+  const keywords = anyWord ? all : all.sort();
   const colors = !anyWord && world.supports(name, "red") ? NAMED_COLORS : [];
-  return [...new Set([...keywords, ...colors, ...vars, ...GLOBAL_KEYWORDS])];
+  return [...new Set([...keywords, ...colors, ...GLOBAL_KEYWORDS])].map((title) => presetFor(name, title));
 }
 
 /**
@@ -378,15 +335,16 @@ export function listPlace(field: Span, room: Span, natural: number, least: numbe
 }
 
 /**
- * The suggestions for what was typed: those that start with it first, then
- * those that hold it, case aside, at most `MOST`. Nothing typed keeps them all.
+ * The suggestions for what was typed: those whose word starts with it first,
+ * then those that hold it, case aside, at most `MOST`. Nothing typed keeps
+ * them all.
  */
-export function matching(items: readonly string[], typed: string, most = MOST): string[] {
+export function matching<T extends string | Suggestion>(items: readonly T[], typed: string, most = MOST): T[] {
   const word = typed.toLowerCase();
-  const starts: string[] = [];
-  const holds: string[] = [];
+  const starts: T[] = [];
+  const holds: T[] = [];
   for (const item of items) {
-    const lower = item.toLowerCase();
+    const lower = (typeof item === "string" ? item : item.title).toLowerCase();
     if (lower.startsWith(word)) starts.push(item);
     else if (word !== "" && lower.includes(word)) holds.push(item);
   }
@@ -403,15 +361,32 @@ export function wordAt(text: string, caret: number): { start: number; end: numbe
 }
 
 /**
- * Whether a suggestion completes the word typed, so ↩ with none marked may
- * take it: it starts with the word, case aside, past a `var(` of its own.
- * A number or a `#` color is a value of its own, never the start of a keyword.
+ * Whether the first of the list is marked for the word typed, as DevTools
+ * marks it: for any word but none, a number and a `#` color, which are
+ * values of their own, never the start of a keyword.
  */
-export function completes(word: string, suggestion: string): boolean {
-  if (word === "" || /^(\d|\.|-\d|#)/.test(word)) return false;
-  const typed = word.toLowerCase();
-  const lower = suggestion.toLowerCase();
-  return lower.startsWith(typed) || lower.startsWith(`var(${typed}`);
+export function marks(word: string): boolean {
+  return word !== "" && !/^(\d|\.|-\d|#)/.test(word);
+}
+
+/**
+ * Whether a `;` typed at `caret` ends the value, as DevTools has it: only
+ * outside of quotes and of any parens or brackets, as `url("a;b")` holds one.
+ */
+export function endsValue(text: string, caret: number): boolean {
+  let quote = "";
+  const open: string[] = [];
+  for (let at = 0; at < caret; at++) {
+    const char = text[at];
+    if (char === "\\" && quote !== "") at++;
+    else if (!quote && (char === '"' || char === "'")) quote = char;
+    else if (char === "[") open.push("]");
+    else if (char === "{") open.push("}");
+    else if (char === "(") open.push(")");
+    else if (quote === char) quote = "";
+    else if (open.at(-1) === char && !quote) open.pop();
+  }
+  return !quote && open.length === 0;
 }
 
 /** What a key does while the list is open: move the mark to `to`, close it, take the one marked, or nothing of the list's. */
@@ -430,10 +405,14 @@ export function listKey(event: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey
 }
 
 export interface Autocomplete {
-  /** A key on the field. True where it was the list's own: the field leaves it alone. Enter and Tab take the one marked, else the first where it completes the word, and still go to the field. */
+  /** A key on the field. True where it was the list's own: the field leaves it alone. Enter and Tab take the one marked, and still go to the field. */
   key(event: KeyboardEvent): boolean;
-  /** Whether the list shows. */
+  /** Whether the list shows: with only the grey text after the caret, it does not. */
   open(): boolean;
+  /** Whether a suggestion is marked, in the list or as the grey text. */
+  marked(): boolean;
+  /** Take the suggestion marked, where one is. */
+  take(): void;
   /** Close the list, and take it off the page. */
   close(): void;
   /**
@@ -450,9 +429,19 @@ let made = 0;
  * Suggestions under a field: the whole of it for a name, the word at the
  * caret for a value. `items` is asked as the list opens, with the function
  * whose parens hold the word, as `enclosing` names it, or null outside of any.
+ * `preview` is told what the field would hold with the suggestion marked
+ * taken, each time that changes, for the page to show it.
  */
-export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, items: (inside: string | null) => string[], kind: "name" | "value"): Autocomplete {
+export function autocomplete(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  items: (inside: string | null) => readonly (string | Suggestion)[],
+  kind: "name" | "value",
+  preview?: (text: string) => void,
+): Autocomplete {
   const list = el("div", "ac-list");
+  /** The rest of the suggestion marked, in grey after the caret. */
+  const ghost = el("span", "ac-ghost");
+  ghost.setAttribute("aria-hidden", "true");
   const id = `devknobs-ac-${++made}`;
   list.id = id;
   list.setAttribute("role", "listbox");
@@ -462,13 +451,47 @@ export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, item
   input.setAttribute("aria-expanded", "false");
   input.setAttribute("aria-controls", id);
   /** What `items` said for each function the word was inside, asked once a focus. */
-  const all = new Map<string | null, string[]>();
-  let shown: string[] = [];
+  const all = new Map<string | null, Suggestion[]>();
+  /** The suggestions for what is typed, in the list or, one alone, as the grey text only. */
+  let shown: Suggestion[] = [];
+  /** Whether the list of them shows. */
+  let boxed = false;
   /** The suggestion marked, -1 for none. */
   let at = -1;
   let options: HTMLElement[] = [];
   /** The escape that closed the list from the panel, which the field is still to hear. */
   let ate = false;
+  /** Where the `(` of suggestions taken stand, for a `)` typed before their `)` to step over it. */
+  const parens = new Set<number>();
+
+  function caretAtEnd(): boolean {
+    const from = input.selectionStart ?? input.value.length;
+    return from === input.value.length && (input.selectionEnd ?? from) === from;
+  }
+
+  /** What the field holds with the suggestion marked taken. */
+  function withMarked(): string {
+    const one = shown[at];
+    const text = input.value;
+    if (!one) return text;
+    const { start, end } = place();
+    return `${text.slice(0, start)}${one.text}${text.slice(end)}`;
+  }
+
+  /** The rest of the suggestion marked after the caret, where the caret is at the end and what is typed starts it, as DevTools shows it. */
+  function refreshGhost(): void {
+    const one = shown[at];
+    const text = input.value;
+    const { start } = place();
+    const typed = text.slice(start);
+    const rest = one && caretAtEnd() && one.text.startsWith(typed) ? one.text.slice(typed.length) : "";
+    if (rest === "") {
+      ghost.remove();
+      return;
+    }
+    ghost.textContent = rest;
+    if (!ghost.parentNode) input.after?.(ghost);
+  }
 
   function place(): { start: number; end: number; word: string } {
     const text = input.value;
@@ -482,6 +505,8 @@ export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, item
 
   function mark(to: number): void {
     at = to;
+    refreshGhost();
+    preview?.(withMarked());
     options.forEach((option, index) => option.setAttribute("aria-selected", String(index === at)));
     const on = options[at];
     if (!on) {
@@ -497,53 +522,108 @@ export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, item
     else if (top + on.offsetHeight > list.scrollTop + height) list.scrollTop = top + on.offsetHeight - height;
   }
 
+  /** Close the list and the grey text, and show the page what the field holds. */
   function close(): void {
+    const had = shown.length > 0;
     shown = [];
+    at = -1;
+    boxed = false;
     options = [];
     list.replaceChildren();
     list.remove();
+    ghost.remove();
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute?.("aria-activedescendant");
+    if (had) preview?.(input.value);
   }
 
-  function take(value: string): void {
-    let { start, end } = place();
+  /**
+   * Put a suggestion in for the word, and select what its preset says, as
+   * `translate(10px, 10px)` goes in with `10px, 10px` selected.
+   */
+  function take(one: Suggestion): void {
+    const { start } = place();
+    let { end } = place();
     const text = input.value;
-    // `var(` typed already, and its `)`, are the suggestion's own.
-    // Another function's `)` is not, as `translate(--g|)` takes `var(--gap)`.
-    if (value.startsWith("var(") && text.slice(0, start).endsWith("var(")) {
-      start -= 4;
-      if (text[end] === ")") end++;
-    }
-    // A function goes in with its caret between its parens, or, where its parens are typed already, by its name alone.
-    const call = value.endsWith("()");
-    const typedParens = call && text[end] === "(";
-    const put = typedParens ? value.slice(0, -2) : value;
+    // A custom property inside `var(` closes it: a `)` there already is its own.
+    if (one.title.startsWith("--") && one.text.endsWith(")") && text[end] === ")") end++;
+    // Where a function's parens are typed already, it goes in by its name alone, the caret after its `(`.
+    const typedParens = text[end] === "(" && one.text.startsWith(`${one.title}(`);
+    const put = typedParens ? one.title : one.text;
     input.value = `${text.slice(0, start)}${put}${text.slice(end)}`;
-    const caret = start + put.length + (typedParens ? 1 : call ? -1 : 0);
-    input.setSelectionRange?.(caret, caret);
+    if (typedParens) input.setSelectionRange?.(start + put.length + 1, start + put.length + 1);
+    else {
+      for (let index = put.indexOf("("); index >= 0; index = put.indexOf("(", index + 1)) parens.add(start + index);
+      input.setSelectionRange?.(start + one.start, start + one.end);
+    }
     close();
     // The field fits its width to what it holds.
     input.dispatchEvent?.(new Event("input"));
   }
 
-  /** Open the list for what is typed now, or close it where nothing is left to suggest. */
-  function update(): void {
+  /**
+   * A `)` typed right before a `)` that closes the `(` of a suggestion taken
+   * steps over it, as DevTools does, so the parens stay one pair. Says
+   * whether it did.
+   */
+  function stepOver(): boolean {
+    const text = input.value;
+    const caret = input.selectionStart ?? text.length;
+    if (text[caret] !== ")" || (input.selectionEnd ?? caret) !== caret) return false;
+    let depth = 0;
+    for (let index = caret - 1; index >= 0; index--) {
+      if (text[index] === ")") depth++;
+      else if (text[index] === "(" && depth-- === 0) {
+        if (!parens.delete(index)) return false;
+        input.setSelectionRange?.(caret + 1, caret + 1);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Open the list for what is typed now, or close it where nothing is left to
+   * suggest. As DevTools does, an empty word after the start of a value asks
+   * for none, unless `force`, or inside `var(`.
+   */
+  function update(force = false): void {
     const { start, word } = place();
-    const inside = kind === "value" ? enclosing(input.value, start) : null;
+    const text = input.value;
+    const inside = kind === "value" ? enclosing(text, start) : null;
+    if (kind === "value" && word === "" && !force && inside !== "var" && text.slice(0, start).trim() !== "") {
+      close();
+      return;
+    }
     let some = all.get(inside);
     if (!some) {
-      some = items(inside);
+      some = items(inside).map((one) => (typeof one === "string" ? suggestion(one) : one));
       all.set(inside, some);
     }
-    const found = matching(some, word);
-    if (found.length === 0 || (found.length === 1 && found[0] === word)) {
+    let found = matching(some, word);
+    // A word typed in capitals gets its suggestions in capitals, with no preset, as DevTools has it.
+    if (/[A-Z]/.test(word) && word === word.toUpperCase()) {
+      found = found.map((one) => (one.title.startsWith("--") ? one : suggestion(one.title.toUpperCase())));
+    }
+    if (kind === "value" && found.length === 0 && word.length > 1 && "!important".startsWith(word.toLowerCase())) found = [suggestion("!important")];
+    if (found.length === 0 || (found.length === 1 && found[0]?.text === word)) {
       close();
       return;
     }
     shown = found;
-    options = found.map((value, index) => {
-      const option = el("div", "ac-item", value);
+    // One suggestion alone that what the field holds starts is the grey text only, with no list.
+    const lone = found[0];
+    boxed = !(found.length === 1 && lone !== undefined && caretAtEnd() && lone.text.startsWith(text));
+    if (!boxed) {
+      options = [];
+      list.replaceChildren();
+      list.remove();
+      input.setAttribute("aria-expanded", "false");
+      mark(marks(word) ? 0 : -1);
+      return;
+    }
+    options = found.map((one, index) => {
+      const option = el("div", "ac-item", one.title);
       option.id = `${id}-${index}`;
       option.setAttribute("role", "option");
       return option;
@@ -558,7 +638,7 @@ export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, item
     list.style.maxHeight = "";
     fit();
     input.setAttribute("aria-expanded", "true");
-    mark(-1);
+    mark(marks(word) ? 0 : -1);
   }
 
   /**
@@ -607,6 +687,8 @@ export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, item
     // A suggestion taken says so too, and leaves the list closed.
     if (event.isTrusted === false && shown.length === 0) return;
     update();
+    // What is typed shows on the page as it is, where no suggestion marked showed it.
+    if (shown[at] === undefined) preview?.(input.value);
   });
   input.addEventListener("blur", close);
   // What a value may be follows the name, which may have changed since.
@@ -625,13 +707,52 @@ export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, item
         event.preventDefault();
         return true;
       }
+      const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+      // ⌃space opens the list for what is typed, an empty word too.
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === " ") {
+        event.preventDefault();
+        update(true);
+        return true;
+      }
+      const one = shown[at];
+      if (plain && event.key === "(") {
+        // A function's name typed whole, then its `(`, takes it, its arguments selected.
+        if (!one || !one.text.startsWith(`${place().word}(`)) return false;
+        event.preventDefault();
+        take(one);
+        return true;
+      }
+      if (plain && event.key === ")") {
+        if (!stepOver()) return false;
+        event.preventDefault();
+        return true;
+      }
+      if (plain && !event.shiftKey && (event.key === "ArrowRight" || event.key === "End")) {
+        // At the end, the suggestion marked is taken and the field stays; elsewhere the caret moves.
+        if (one && caretAtEnd()) {
+          event.preventDefault();
+          take(one);
+          return true;
+        }
+        if (shown.length > 0) close();
+        return false;
+      }
+      // With the grey text alone, ↑ drops it and ↓ takes it, once the field had no number to step.
+      if (plain && !event.shiftKey && !boxed && one) {
+        if (event.key === "ArrowUp") {
+          close();
+          return false;
+        }
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          take(one);
+          return true;
+        }
+      }
       const what = listKey(event, shown.length > 0, shown.length, at);
       if (!what) return false;
       if (what.act === "take") {
-        const { word } = place();
-        const first = shown[0];
-        const value = at >= 0 ? shown[at] : first !== undefined && completes(word, first) ? first : undefined;
-        if (value !== undefined && value !== word) take(value);
+        if (one && one.text !== place().word) take(one);
         else close();
         return false;
       }
@@ -640,12 +761,17 @@ export function autocomplete(input: HTMLInputElement | HTMLTextAreaElement, item
       if (what.act === "close") close();
       else if (shown.length === 0) {
         // Down opens the list for what is typed, the first marked.
-        update();
+        update(true);
         if (shown.length > 0) mark(0);
       } else mark(what.to);
       return what.act !== "close" || event.key === "Escape";
     },
-    open: () => shown.length > 0,
+    open: () => boxed && shown.length > 0,
+    marked: () => shown[at] !== undefined,
+    take() {
+      const one = shown[at];
+      if (one) take(one);
+    },
     close,
     dismiss() {
       if (shown.length === 0) return false;

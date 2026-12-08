@@ -22,7 +22,7 @@ import { newRule, ruleOf } from "../edit/rule";
 import { type Locate, recordAt } from "../edit/source";
 import { elementSelector } from "../grab/selector";
 import type { OwnBlock, StyleDeclaration } from "../styles/types";
-import { type Autocomplete, autocomplete, browserCss, nameSuggestions, valueSuggestions } from "./cssauto";
+import { type Autocomplete, autocomplete, browserCss, endsValue, nameSuggestions, valueSuggestions } from "./cssauto";
 import { stepDelta, stepNumber } from "./cssstep";
 import { button, el } from "./dom";
 
@@ -61,11 +61,12 @@ export interface CssEditor {
   addLine(place: Place): HTMLElement;
   /**
    * A click on a block's empty space adds a property to it, as the browsers'
-   * tools do: on a line, under that line, elsewhere at the block's end, which
-   * is where `add`, its line that adds a property, stands. `lines` are its
-   * lines as shown, in order.
+   * tools do: on a line, under that line, in that line's own block, elsewhere
+   * at the end of `place`, which is where `add`, its line that adds a
+   * property, stands, and nowhere without one. `lines` are its lines as
+   * shown, in order, which in the simple mode come from several blocks.
    */
-  emptyClicks(block: HTMLElement, add: HTMLElement, place: Place, lines: readonly HTMLElement[]): void;
+  emptyClicks(block: HTMLElement, add: HTMLElement | null, place: Place | null, lines: readonly HTMLElement[]): void;
   /** The line that adds a new rule for an element, its selector field filled with `selector`. */
   newRuleLine(element: Element, selector: string): HTMLElement;
   /** A field is open, or a click that closed one is still under way. */
@@ -180,6 +181,18 @@ function stepKey(event: KeyboardEvent, input: HTMLTextAreaElement, list: Autocom
   return true;
 }
 
+/**
+ * A `;` typed in a value's field ends the value, as DevTools has it, the
+ * suggestion marked taken first, outside of quotes and parens only, where it
+ * is a character of the value. Says whether it did.
+ */
+function semicolon(event: KeyboardEvent, input: HTMLTextAreaElement, list: Autocomplete): boolean {
+  if (event.key !== ";" || !endsValue(input.value, input.selectionStart ?? input.value.length)) return false;
+  event.preventDefault();
+  list.take();
+  return true;
+}
+
 /** One of the element's classes in a selector, as its window's css writes it. */
 function escaped(element: Element, name: string): string {
   try {
@@ -212,10 +225,10 @@ function shows(node: HTMLElement): boolean {
 
 /**
  * What in a block does its own on a click, or is no place to add a property:
- * the selector's line and what the rule sits in, a name, a value, a swatch, a
- * box, a field, and the line that adds a property.
+ * the selector, its file and mark, what the rule sits in, a name, a value, a
+ * swatch, a box, a field, and the line that adds a property.
  */
-const OWN_CLICK = ["css-head", "css-context", "css-name", "css-value", "css-swatch", "css-toggle", "css-edit", "css-adding", "css-add", "css-var"];
+const OWN_CLICK = ["css-selector", "css-from", "css-context", "css-name", "css-value", "css-swatch", "css-toggle", "css-edit", "css-adding", "css-add", "css-var"];
 
 /** The selection of the tree a node is in: a shadow root's own where it has one, the window's names only its host. */
 function selectionOf(node: HTMLElement): Selection | null {
@@ -252,8 +265,8 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
   let holdTimer = 0;
   /** The block of a rule just added: its line that adds a property opens once drawn. */
   let opening: CSSStyleDeclaration | null = null;
-  /** The editable lines: the property each is for, and whether an edit turned it off. */
-  const rows = new WeakMap<HTMLElement, { property: string; off: boolean }>();
+  /** The editable lines: the property each is for, whether an edit turned it off, and its block's place. */
+  const rows = new WeakMap<HTMLElement, { property: string; off: boolean; place: Place }>();
 
   function release(): void {
     if (!holding) return;
@@ -306,10 +319,10 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     if (!field.value.isConnected) return;
     const input = editField(field.text, `value of ${field.property}`);
     const world = browserCss(field.place.element);
-    const auto = autocomplete(input, (inside) => valueSuggestions(field.property, world, inside), "value");
-    lists = [auto];
-    // Arrow keys try values on the page while the field is open.
+    // What is typed, and arrow keys, try values on the page while the field is open.
     const trial = cssTrial(field.place, field.property);
+    const auto = autocomplete(input, (inside) => valueSuggestions(field.property, world, inside), "value", (text) => trial.set(text));
+    lists = [auto];
     field.value.replaceWith(input);
     let shown = true;
     const close = (commit: boolean, next?: Field, away = false): void => {
@@ -347,7 +360,8 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     open = self;
     input.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.isComposing || stepKey(event, input, auto, () => trial) || auto.key(event)) return;
-      if (event.key === "Enter") {
+      if (semicolon(event, input, auto)) close(true);
+      else if (event.key === "Enter") {
         event.preventDefault();
         close(true);
       } else if (event.key === "Escape") {
@@ -384,7 +398,7 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
   function editable(row: HTMLElement, value: HTMLElement, declaration: StyleDeclaration, place: Place, off: Off | null): void {
     row.classList.add("can-edit");
     row.prepend(toggleBox(place, declaration.name, off));
-    rows.set(row, { property: declaration.name, off: off !== null });
+    rows.set(row, { property: declaration.name, off: off !== null, place });
     if (off) {
       row.classList.add("off");
       return;
@@ -418,7 +432,7 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     return control;
   }
 
-  function emptyClicks(block: HTMLElement, add: HTMLElement, place: Place, lines: readonly HTMLElement[]): void {
+  function emptyClicks(block: HTMLElement, add: HTMLElement | null, place: Place | null, lines: readonly HTMLElement[]): void {
     /** The press of the click had a field open: the click only closes it. */
     let closing = false;
     block.addEventListener("mousedown", () => {
@@ -427,21 +441,39 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     block.addEventListener("click", (event: MouseEvent) => {
       if (closing || selecting(block)) return;
       let line: HTMLElement | null = null;
+      let head: HTMLElement | null = null;
       for (let at = event.target as HTMLElement | null; at && at !== block; at = at.parentElement) {
         const { classList } = at;
-        if (OWN_CLICK.some((name) => classList.contains(name))) return;
-        if (!line && rows.has(at)) line = at;
+        if (at.tagName === "BUTTON" || OWN_CLICK.some((name) => classList.contains(name))) return;
+        if (!line && classList.contains("css-decl")) line = at;
+        if (classList.contains("css-head")) head = at;
       }
-      if (!line) {
-        openAdd(add, place);
+      // The header's empty space adds at the top, as DevTools does.
+      if (head) {
+        if (place) openAdd(add ?? head, place, { line: head, property: null });
         return;
       }
+      if (!line) {
+        if (add && place) openAdd(add, place);
+        return;
+      }
+      const own = rows.get(line);
+      // A line that cannot be edited adds nothing.
+      if (!own) return;
+      const index = lines.indexOf(line);
+      const same = (one: HTMLElement): boolean => rows.get(one)?.place.style === own.place.style;
       // Under a line turned off, the new one goes after the last line before it still in the block.
       const on = lines
-        .slice(0, lines.indexOf(line) + 1)
+        .slice(0, index + 1)
         .reverse()
-        .find((one) => rows.get(one)?.off === false);
-      openAdd(add, place, { line, property: on ? (rows.get(on)?.property ?? null) : null });
+        .find((one) => same(one) && rows.get(one)?.off === false);
+      // The field stands under the lines turned off right after the one clicked, where the property lands.
+      let below = line;
+      for (const next of lines.slice(index + 1)) {
+        if (!same(next) || rows.get(next)?.off !== true) break;
+        below = next;
+      }
+      openAdd(add ?? line, own.place, { line: below, property: on ? (rows.get(on)?.property ?? null) : null });
     });
   }
 
@@ -528,7 +560,12 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     const value = editField("", "property value");
     const world = browserCss(place.element);
     const names = autocomplete(name, () => nameSuggestions(world), "name");
-    const values = autocomplete(value, (inside) => valueSuggestions(name.value, world, inside), "value");
+    const values = autocomplete(
+      value,
+      (inside) => valueSuggestions(name.value, world, inside),
+      "value",
+      (text) => trialFor(name.value.trim())?.set(text),
+    );
     lists = [names, values];
     row.append(name, el("span", "css-punct", ": "), value, el("span", "css-punct", ";"));
     if (after) after.line.after(row);
@@ -587,13 +624,20 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
         close(false);
         return;
       }
-      if (event.key !== "Enter" && event.key !== ":" && (event.key !== "Tab" || event.shiftKey)) return;
+      // A space takes the name marked, as DevTools has it, and goes on to the value.
+      if (event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey) names.take();
+      else if (event.key !== "Enter" && event.key !== ":" && (event.key !== "Tab" || event.shiftKey)) return;
       event.preventDefault();
       if (name.value.trim() !== "") value.focus({ preventScroll: true });
     });
     value.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.isComposing || stepKey(event, value, values, () => trialFor(name.value.trim())) || values.key(event)) return;
-      if (event.key === "Escape") {
+      // Backspace in the empty start of the value goes back to the name.
+      if (event.key === "Backspace" && value.selectionStart === 0 && value.selectionEnd === 0) {
+        event.preventDefault();
+        name.focus({ preventScroll: true });
+      } else if (semicolon(event, value, values)) close(true);
+      else if (event.key === "Escape") {
         event.preventDefault();
         close(false);
       } else if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {

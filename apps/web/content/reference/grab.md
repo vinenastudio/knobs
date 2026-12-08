@@ -409,29 +409,46 @@ modes, and each edit goes on the page at once:
   through and faint, and goes back there when it is turned on. Tab reaches
   it and space turns it; it is named `turn off padding` or `turn on padding`
 - typing a property's name, or a value, opens a list of suggestions under
-  the field, filtered by what was typed, those that start with it first.
-  names are every property the browser knows, asked of the browser, and the
-  custom properties the page sets. values are the keywords knobs
-  suggests that the browser takes for the property (`CSS.supports`), named colors where it takes a color,
-  `var(--x)` for each custom property, the functions the browser takes for
-  the property, such as `translate()` for `transform` or `linear-gradient()`
-  for `background-image`, and `inherit`, `initial`, `unset`, `revert` and
-  `revert-layer`. taking a function puts the caret between its parentheses.
-  the list opens above the field where there is no room under it, so it
-  always shows in full. an empty field shows the whole list as it
-  gets the focus. ↑ and ↓ mark one (↓ also opens the list, in a value with no number to
-  change), and ↩ or Tab
-  takes the one marked; Tab in a name goes on to the value. with none
-  marked, ↩ and Tab take the first only where it starts with the word typed,
-  so `bl` becomes `block`, while a number such as `1`, a `#` color, a value
-  word ended with a space and an empty field keep what was typed. esc closes the
-  list, and a second esc leaves the field. a click on one takes it. in a
-  value the word at the caret is what a suggestion replaces, so `1px so`
-  becomes `1px solid`, and `var(--b` becomes `var(--brand)`
+  the field, as Chrome's devtools has it, filtered by what was typed, those
+  that start with it first. names are every property the browser knows,
+  asked of the browser, and the custom properties the page sets. values are
+  the keywords knobs suggests that the browser takes for the property
+  (`CSS.supports`), the functions devtools suggests for the property (its
+  `valuePresets` table: `translate` for `transform`, `blur` for `filter`,
+  `linear-gradient` and `url` for `background-image`, `inset` for
+  `clip-path` and more), named colors where it takes a color, and
+  `inherit`, `initial`, `unset`, `revert` and `revert-layer`. inside `var(`
+  the list is the custom properties, each taken with its `)`. no `calc()`,
+  `rgb()` or other function devtools leaves out
+- the first match is marked as you type, and grey text after the caret shows
+  the rest of it with devtools' default arguments: `tran` shows
+  `slate(10px, 10px)`, and the page shows `translate(10px, 10px)` while it
+  is marked. one match alone shows the grey text with no list. a number such
+  as `1` or a `#` color marks none. an empty field shows the whole list as
+  it gets the focus, none marked. ↑ and ↓ mark one (↓ also opens the list,
+  in a value with no number to change). → or End, with the caret at the end,
+  takes the one marked and the field stays; ↩ or Tab takes it and goes on
+  (Tab in a name goes on to the value); `(` typed after a whole function
+  name takes it. a function goes in with its arguments selected, as
+  `translate(10px, 10px)` with `10px, 10px`, so ↑ and ↓ step them, and
+  `url()` with the caret between its parentheses. a `)` typed before the
+  `)` of a function taken steps over it. esc closes the list, and a second
+  esc leaves the field. a click on one takes it. in a value the word at the
+  caret is what a suggestion replaces, so `1px so` becomes `1px solid`, and
+  `var(--b` becomes `var(--brand)`. after a word and a space the list waits
+  for the next word, or ⌃space. `;` outside quotes and parentheses ends the
+  value, and Backspace at the start of a new value goes back to its name
 - `+ add property` under `element.style` and under each rule takes a name,
   then a value. `element.style` shows even with no `style` attribute, so a
   property can be added to the element itself. in `simple` mode the line is
   under the list and adds to the element's own style
+- a click on the empty space of a block adds a property too, as devtools
+  does: on a line, under that line (and under the lines turned off right
+  after it), the property going in after it; elsewhere in the block, at its
+  end. in `simple` mode a click on a line adds to that line's own rule or
+  style, and elsewhere in the list where `+ add property` adds. a click on a
+  name, a value, a swatch, a checkbox, a `var()` name, a selector, an open
+  field, a selection of text or a line that cannot be edited adds nothing
 - `+ new rule` under the element's rules, in both modes, adds a rule. its
   selector starts as the element's classes (`.cta.cta-lg`), or a short
   selector that finds it where it has none, then the states forced on it

@@ -1230,6 +1230,27 @@ describe("editing", () => {
       expect(style.cssText).toBe("color: red; margin: 0; padding: 4px; gap: 6px;");
     });
 
+    test("on the header's empty space opens a field before the first line, and the property goes in first", () => {
+      const node = editing();
+      const section = block(node);
+      const [head] = section.find("css-head");
+      if (!head) throw new Error("no head");
+      click(section, head);
+      const [adding] = node.find("css-adding");
+      const kids = section.childNodes;
+      expect(kids[kids.indexOf(head) + 1]).toBe(adding);
+      expect(kids[kids.indexOf(head) + 2]).toBe(section.find("css-decl")[1]);
+      const [name, value] = node.find("css-edit");
+      if (!name || !value) throw new Error("no fields");
+      add(name, value, "gap", "6px");
+      expect(style.cssText).toBe("gap: 6px; color: red; margin: 0; padding: 4px;");
+      expect(lines(node)).toEqual([["gap: 6px;", "color: red;", "margin: 0;", "padding: 4px;"]]);
+      log.undo();
+      expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+      log.redo();
+      expect(style.cssText).toBe("gap: 6px; color: red; margin: 0; padding: 4px;");
+    });
+
     test("escape leaves the line where it was, with no edit", () => {
       const node = editing();
       const section = block(node);
@@ -1245,7 +1266,7 @@ describe("editing", () => {
     test("on a name, a value, a box, a swatch, the selector or the line that adds does not add", () => {
       const node = editing();
       const section = block(node);
-      const own = ["css-name", "css-value", "css-toggle", "css-swatch", "css-selector", "css-head", "css-source", "css-add"];
+      const own = ["css-name", "css-value", "css-toggle", "css-swatch", "css-selector", "css-part", "css-source", "css-add"];
       for (const name of own) {
         const [target] = section.find(name);
         if (!target) throw new Error(`no ${name}`);
@@ -1310,6 +1331,90 @@ describe("editing", () => {
       if (!name || !value) throw new Error("no fields");
       add(name, value, "gap", "6px");
       expect(style.cssText).toBe("color: red; gap: 6px; padding: 4px;");
+    });
+
+    test("on a line before lines turned off, the field stands under them, where the property lands", () => {
+      const node = editing();
+      const box = node.find("css-toggle")[1];
+      if (!box) throw new Error("no box");
+      Reflect.set(box, "checked", false);
+      box.fire("change");
+      const section = block(node);
+      const [color] = section.find("css-decl");
+      const [struck] = section.find("off");
+      if (!color || !struck) throw new Error("no lines");
+      click(section, color);
+      const kids = section.childNodes;
+      expect(kids[kids.indexOf(struck) + 1]).toBe(node.find("css-adding")[0]);
+      const [name, value] = node.find("css-edit");
+      if (!name || !value) throw new Error("no fields");
+      add(name, value, "gap", "6px");
+      expect(style.cssText).toBe("color: red; gap: 6px; padding: 4px;");
+      expect(lines(node)).toEqual([["color: red;", "margin: 0;", "gap: 6px;", "padding: 4px;"]]);
+    });
+
+    describe("in simple mode", () => {
+      /** The view in simple mode, the element's own style editable too. */
+      function simple(): { node: FakeNode; inline: Block & CSSStyleDeclaration } {
+        const inline = new Block("") as Block & CSSStyleDeclaration;
+        Object.assign(save, { style: inline });
+        view = createStylesView(
+          { tips, title: () => undefined, outline: () => undefined, edits: log, mode: { get: () => "simple", set: () => undefined } },
+          page,
+        );
+        const paneBody = new FakeNode("div");
+        paneBody.root = true;
+        paneBody.append(fake(view.node));
+        view.show(as(save));
+        return { node: fake(view.node), inline };
+      }
+
+      function list(node: FakeNode): FakeNode {
+        const [one] = node.find("css-applied");
+        if (!one) throw new Error("no list");
+        return one;
+      }
+
+      test("a click on a line adds after it, in that line's block", () => {
+        const { node, inline } = simple();
+        const own = list(node);
+        const margin = own.find("css-decl").find((one) => one.textContent.startsWith("margin"));
+        if (!margin) throw new Error("no line");
+        click(own, margin);
+        const [adding] = node.find("css-adding");
+        const kids = margin.parentNode?.childNodes ?? [];
+        expect(kids[kids.indexOf(margin) + 1]).toBe(adding);
+        expect(node.find("css-add")).toHaveLength(1);
+        const [name, value] = node.find("css-edit");
+        if (!name || !value) throw new Error("no fields");
+        expect(name.focused).toBe(true);
+        add(name, value, "gap", "6px");
+        expect(style.cssText).toBe("color: red; margin: 0; gap: 6px; padding: 4px;");
+        expect(inline.cssText).toBe("");
+      });
+
+      test("a click elsewhere in the list adds where its line that adds does", () => {
+        const { node, inline } = simple();
+        const own = list(node);
+        click(own, own);
+        expect(node.find("css-add")).toEqual([]);
+        const [name, value] = node.find("css-edit");
+        if (!name || !value) throw new Error("no fields");
+        add(name, value, "gap", "6px");
+        expect(inline.cssText).toBe("gap: 6px;");
+        expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+      });
+
+      test("a click on a name, a value, a box or the line that adds does not add", () => {
+        const { node } = simple();
+        const own = list(node);
+        for (const name of ["css-name", "css-value", "css-toggle", "css-add"]) {
+          const [target] = own.find(name);
+          if (!target) throw new Error(`no ${name}`);
+          click(own, target);
+          expect(node.find("css-adding")).toEqual([]);
+        }
+      });
     });
   });
 

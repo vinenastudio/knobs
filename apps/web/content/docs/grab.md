@@ -94,14 +94,22 @@ while you pick, the box is drawn on the page in the browser's colors, and a
 card shows the color, font, contrast and spacing.
 
 click a value to edit it, the checkbox at a line's start turns it off and
-on, and `+ add property` adds one. as you type a name or a value, a list
-suggests what the browser takes: every property it knows and the page's
-custom properties, then for a value its keywords, functions such as
-`translate()`, named colors and `var(--x)`; an empty field shows the whole
-list. ↑ and ↓ pick one, ↩ or Tab takes it, or the first where it completes
-what you typed (Tab in a name goes on to the value), and esc closes the list.
-with no list open, ↑ and ↓ change the number at the caret, 10 with shift and
-0.1 with alt, and the page shows each step at once. the changes at the foot count the edits,
+on, and `+ add property` adds one. a click on the empty space of a block, or
+of the list in `simple` mode, adds one too, under the line you clicked.
+as you type a name or a value, a list suggests what the browser takes, as
+Chrome's devtools does: every property it knows and the page's custom
+properties, then for a value its keywords, the functions devtools suggests
+for it, such as `translate` for `transform`, and named colors; inside
+`var(` it lists the custom properties. the first match is picked, and grey
+text after the caret shows the rest of it, with default arguments such as
+`translate(10px, 10px)`, which the page shows at once. one match alone shows
+only the grey text. an empty field shows the whole list with none picked.
+↑ and ↓ pick one, → or End takes it and you keep typing, ↩ or Tab takes it
+and goes on (Tab in a name goes on to the value), typing `(` after a whole
+function name takes it too, and esc closes the list. a function goes in with
+its arguments selected, so ↑ and ↓ change them right away. with no list
+open, ↑ and ↓ change the number at the caret, 10 with shift and 0.1 with
+alt, and the page shows each step at once. the changes at the foot count the edits,
 `changes (N)`: click it to show each edit as `-` and `+` lines, and it stays
 as you leave it. `Z` undoes and `⇧Z` (`Shift Z` off a Mac) redoes while the
 focus is in the view and not in a field (⌘Z and Ctrl Z do not), and `copy
