@@ -779,7 +779,7 @@ export function createStylesView(context: StylesContext, page: StylesPage = PAGE
       section.setAttribute("aria-label", block.selectorText);
       for (const context of block.context) section.append(el("div", "css-context", context));
       block.selector.forEach((part, index) => {
-        if (index > 0) selector.append(", ");
+        if (index > 0) selector.append(el("span", "css-part", ", "));
         selector.append(el("span", part.matches ? "css-part" : "css-part off", part.text));
       });
       // The mark and the file keep together, as one end of the line.
@@ -800,7 +800,11 @@ export function createStylesView(context: StylesContext, page: StylesPage = PAGE
     const place = editor?.placeOf(block, owner) ?? null;
     const lines = blockLines(block, found.variables, place);
     section.append(...lines.map((one) => one.node));
-    if (place && editor) section.append(editor.addLine(place));
+    if (place && editor) {
+      const add = editor.addLine(place);
+      section.append(add);
+      editor.emptyClicks(section, add, place, lines.map((one) => one.node));
+    }
     byId.set(block.id, section);
     return { node: section, lines, group, blank: block.id === BLANK };
   }
@@ -929,7 +933,12 @@ export function createStylesView(context: StylesContext, page: StylesPage = PAGE
       own.append(set);
       return { node: set, label: name, lines: made };
     });
-    if (addTo && editor) own.append(editor.addLine(addTo));
+    const addLine = addTo && editor ? editor.addLine(addTo) : null;
+    if (addLine) own.append(addLine);
+    // A click on the list's empty space adds a property, as on a block's in the advanced mode.
+    if (editor && (groups.length > 0 || addTo)) {
+      editor.emptyClicks(own, addLine, addTo, sets.flatMap((set) => set.lines.map((one) => one.node)));
+    }
     const nodes = [own];
     const rules: Built[] = [];
     if (editor && pseudo === null) {

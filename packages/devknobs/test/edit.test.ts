@@ -95,6 +95,19 @@ describe("a value edit", () => {
     expect(at.style.cssText).toBe("color: red;");
   });
 
+  test("adds a property at a place among the block's declarations, there again on redo", () => {
+    const at = place("color: red; margin: 0; padding: 4px;");
+    const log = createEditLog();
+    log.record(must(cssValue("css-add", at, "gap", "6px", 2)));
+    expect(at.style.cssText).toBe("color: red; margin: 0; gap: 6px; padding: 4px;");
+    log.undo();
+    expect(at.style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+    log.redo();
+    expect(at.style.cssText).toBe("color: red; margin: 0; gap: 6px; padding: 4px;");
+    log.record(must(cssValue("css-add", at, "order", "1", 0)));
+    expect(at.style.cssText).toBe("order: 1; color: red; margin: 0; gap: 6px; padding: 4px;");
+  });
+
   test("a value the page does not take, or one with a `;`, is not recorded and changes nothing", () => {
     const at = place("color: red;");
     const log = createEditLog();
