@@ -5,6 +5,9 @@
  * bd4785042b566add78ca93b9c70751d692235d18, 2026-12-08). In a preset, the
  * text between the two pipes is selected once it goes in, and `||` leaves the
  * caret there; one with no pipes leaves the caret at its end.
+ *
+ * Copyright The Chromium Authors, under the BSD 3-Clause license, which
+ * THIRD_PARTY_NOTICES.md reproduces.
  */
 
 /** The properties that take an image. */

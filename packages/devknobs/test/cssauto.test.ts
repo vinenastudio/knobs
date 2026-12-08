@@ -385,7 +385,8 @@ describe("the list under a field", () => {
     const { row, input } = field();
     const auto = autocomplete(input as unknown as HTMLInputElement, () => ["auto", "none", "100%", "block"], "value");
     typed(input, "1");
-    expect(options(row)).toEqual([]);
+    // The one match is not marked, so it shows in the list, with no grey text.
+    expect(options(row)).toEqual(["100%"]);
     expect(row.find("ac-ghost")).toEqual([]);
     expect(key(input, auto, "Enter").mine).toBe(false);
     expect(input.value).toBe("1");
@@ -542,6 +543,84 @@ describe("the list under a field", () => {
     Reflect.set(input, "selectionStart", 4);
     Reflect.set(input, "selectionEnd", 4);
     expect(key(input, auto, ")").mine).toBe(false);
+  });
+
+  test("the caret moved off the end closes the list, the grey text and the preview, by a key or a click", () => {
+    for (const name of ["ArrowLeft", "Home", "PageUp"]) {
+      const { row, input } = field();
+      const shown: string[] = [];
+      const auto = autocomplete(input as unknown as HTMLInputElement, transform, "value", (text) => shown.push(text));
+      typedEnd(input, "tran");
+      expect(key(input, auto, name)).toEqual({ mine: false, prevented: false });
+      expect(auto.open()).toBe(false);
+      expect(ghost(row)).toBeNull();
+      expect(shown.at(-1)).toBe("tran");
+    }
+    for (const type of ["selectionchange", "click"]) {
+      const { row, input } = field();
+      const shown: string[] = [];
+      const auto = autocomplete(input as unknown as HTMLInputElement, transform, "value", (text) => shown.push(text));
+      typedEnd(input, "tran");
+      // Its own news of the caret where typing left it closes nothing.
+      input.fire(type);
+      expect(auto.open()).toBe(true);
+      Reflect.set(input, "selectionStart", 2);
+      Reflect.set(input, "selectionEnd", 2);
+      input.fire(type);
+      expect(auto.open()).toBe(false);
+      expect(ghost(row)).toBeNull();
+      expect(shown.at(-1)).toBe("tran");
+    }
+  });
+
+  test("with the grey text alone, ↓ takes it only with the caret at the end", () => {
+    const { row, input } = field();
+    const auto = autocomplete(input as unknown as HTMLInputElement, transform, "value");
+    typedEnd(input, "translate3");
+    expect(ghost(row)).toBe("d(10px, 10px, 10px)");
+    Reflect.set(input, "selectionStart", 3);
+    Reflect.set(input, "selectionEnd", 3);
+    expect(key(input, auto, "ArrowDown").mine).toBe(true);
+    expect(input.value).toBe("translate3");
+  });
+
+  test("right after var( the first custom property is marked, with its grey text; after a comma, the fallback gets the property's values", () => {
+    const { row, input } = field();
+    const shown: string[] = [];
+    autocomplete(input as unknown as HTMLInputElement, (inside) => valueSuggestions("color", world(), inside), "value", (text) => shown.push(text));
+    typedEnd(input, "var(");
+    expect(options(row)).toEqual(["--brand", "--gap"]);
+    expect(row.find("ac-item")[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(ghost(row)).toBe("--brand)");
+    expect(shown.at(-1)).toBe("var(--brand)");
+    // The fallback is quiet until a word starts, then gets the color's values, no custom property.
+    typedEnd(input, "var(--brand, ");
+    expect(options(row)).toEqual([]);
+    typedEnd(input, "var(--brand, re");
+    expect(options(row)).toContain("red");
+    expect(options(row).some((one) => one.startsWith("--"))).toBe(false);
+  });
+
+  test("a single match that is not marked shows in the list", () => {
+    const { row, input } = field();
+    const auto = autocomplete(input as unknown as HTMLInputElement, () => ["#fff", "red"], "value");
+    typedEnd(input, "#f");
+    expect(options(row)).toEqual(["#fff"]);
+    expect(auto.open()).toBe(true);
+    expect(auto.marked()).toBe(false);
+    expect(ghost(row)).toBeNull();
+  });
+
+  test("the grey text steps back over the room a field of under three characters leaves", () => {
+    const { row, input } = field();
+    autocomplete(input as unknown as HTMLInputElement, () => ["block", "blue"], "value");
+    const margin = () => (row.find("ac-ghost")[0] as FakeNode | undefined)?.style.marginLeft;
+    typedEnd(input, "b");
+    expect(margin()).toBe("-2ch");
+    typedEnd(input, "bl");
+    expect(margin()).toBe("-1ch");
+    typedEnd(input, "blo");
+    expect(margin()).toBe("-1ch");
   });
 
   test("with the grey text alone, ↓ takes it and ↑ drops it", () => {

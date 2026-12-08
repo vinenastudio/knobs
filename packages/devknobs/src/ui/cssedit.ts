@@ -22,7 +22,7 @@ import { newRule, ruleOf } from "../edit/rule";
 import { type Locate, recordAt } from "../edit/source";
 import { elementSelector } from "../grab/selector";
 import type { OwnBlock, StyleDeclaration } from "../styles/types";
-import { type Autocomplete, autocomplete, browserCss, endsValue, nameSuggestions, valueSuggestions } from "./cssauto";
+import { type Autocomplete, autocomplete, browserCss, endsValue, LEAST_CH, nameSuggestions, valueSuggestions } from "./cssauto";
 import { stepDelta, stepNumber } from "./cssstep";
 import { button, el } from "./dom";
 
@@ -131,7 +131,7 @@ export function selectorOf(element: Element): string {
  */
 export function fitField(area: HTMLTextAreaElement): void {
   const longest = Math.max(...area.value.split("\n").map((line) => line.length));
-  area.style.width = `min(${Math.max(longest + 1, 3)}ch, 100%)`;
+  area.style.width = `min(${Math.max(longest + 1, LEAST_CH)}ch, 100%)`;
   area.style.height = "auto";
   // Only a field on the page has a height to take.
   const tall = Number(area.scrollHeight) || 0;

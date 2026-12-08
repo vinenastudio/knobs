@@ -142,6 +142,9 @@ const COLOR_ARGUMENTS = new Set([
   "repeating-conic-gradient",
 ]);
 
+/** The fewest characters wide a field of the editor is, its text however short. */
+export const LEAST_CH = 3;
+
 /** The most suggestions a list shows. */
 export const MOST = 50;
 
@@ -463,6 +466,8 @@ export function autocomplete(
   let ate = false;
   /** Where the `(` of suggestions taken stand, for a `)` typed before their `)` to step over it. */
   const parens = new Set<number>();
+  /** The field's text and selection as the list last opened, to tell a caret moved from one moved by typing. */
+  let seen: { value: string; from: number | null; to: number | null } | null = null;
 
   function caretAtEnd(): boolean {
     const from = input.selectionStart ?? input.value.length;
@@ -490,6 +495,8 @@ export function autocomplete(
       return;
     }
     ghost.textContent = rest;
+    // The field is a character wider than its text, and at least `LEAST_CH`: the grey text steps back over that room.
+    ghost.style.marginLeft = `-${Math.max(1, LEAST_CH - text.length)}ch`;
     if (!ghost.parentNode) input.after?.(ghost);
   }
 
@@ -522,17 +529,22 @@ export function autocomplete(
     else if (top + on.offsetHeight > list.scrollTop + height) list.scrollTop = top + on.offsetHeight - height;
   }
 
+  /** Take the list off the page. */
+  function hideList(): void {
+    options = [];
+    list.replaceChildren();
+    list.remove();
+    input.setAttribute("aria-expanded", "false");
+  }
+
   /** Close the list and the grey text, and show the page what the field holds. */
   function close(): void {
     const had = shown.length > 0;
     shown = [];
     at = -1;
     boxed = false;
-    options = [];
-    list.replaceChildren();
-    list.remove();
+    hideList();
     ghost.remove();
-    input.setAttribute("aria-expanded", "false");
     input.removeAttribute?.("aria-activedescendant");
     if (had) preview?.(input.value);
   }
@@ -542,8 +554,9 @@ export function autocomplete(
    * `translate(10px, 10px)` goes in with `10px, 10px` selected.
    */
   function take(one: Suggestion): void {
-    const { start } = place();
-    let { end } = place();
+    const spot = place();
+    const { start } = spot;
+    let { end } = spot;
     const text = input.value;
     // A custom property inside `var(` closes it: a `)` there already is its own.
     if (one.title.startsWith("--") && one.text.endsWith(")") && text[end] === ")") end++;
@@ -590,8 +603,12 @@ export function autocomplete(
   function update(force = false): void {
     const { start, word } = place();
     const text = input.value;
-    const inside = kind === "value" ? enclosing(text, start) : null;
-    if (kind === "value" && word === "" && !force && inside !== "var" && text.slice(0, start).trim() !== "") {
+    seen = { value: text, from: input.selectionStart, to: input.selectionEnd };
+    const before = text.slice(0, start).trim();
+    const within = kind === "value" ? enclosing(text, start) : null;
+    // After a comma inside `var(` comes its fallback, a value of the property's own, as DevTools has it.
+    const inside = within === "var" && !before.endsWith("var(") ? null : within;
+    if (kind === "value" && word === "" && !force && inside !== "var" && before !== "") {
       close();
       return;
     }
@@ -611,15 +628,14 @@ export function autocomplete(
       return;
     }
     shown = found;
-    // One suggestion alone that what the field holds starts is the grey text only, with no list.
+    // Right after `var(` the first custom property is marked, as DevTools marks one where the field holds text.
+    const first = marks(word) || (inside === "var" && word === "") ? 0 : -1;
+    // One suggestion alone, marked, that what is typed starts, is the grey text only, with no list.
     const lone = found[0];
-    boxed = !(found.length === 1 && lone !== undefined && caretAtEnd() && lone.text.startsWith(text));
+    boxed = !(found.length === 1 && lone !== undefined && first === 0 && caretAtEnd() && lone.text.startsWith(text.slice(start)));
     if (!boxed) {
-      options = [];
-      list.replaceChildren();
-      list.remove();
-      input.setAttribute("aria-expanded", "false");
-      mark(marks(word) ? 0 : -1);
+      hideList();
+      mark(first);
       return;
     }
     options = found.map((one, index) => {
@@ -638,7 +654,7 @@ export function autocomplete(
     list.style.maxHeight = "";
     fit();
     input.setAttribute("aria-expanded", "true");
-    mark(marks(word) ? 0 : -1);
+    mark(first);
   }
 
   /**
@@ -690,6 +706,14 @@ export function autocomplete(
     // What is typed shows on the page as it is, where no suggestion marked showed it.
     if (shown[at] === undefined) preview?.(input.value);
   });
+  // The caret moved off the end with nothing typed, by a click or a key, closes the list, as DevTools has it.
+  const caretMoved = (): void => {
+    if (shown.length === 0 || caretAtEnd() || seen === null) return;
+    if (input.value === seen.value && input.selectionStart === seen.from && input.selectionEnd === seen.to) return;
+    close();
+  };
+  input.addEventListener("selectionchange", caretMoved);
+  input.addEventListener("click", caretMoved);
   input.addEventListener("blur", close);
   // What a value may be follows the name, which may have changed since.
   input.addEventListener("focus", () => {
@@ -737,8 +761,13 @@ export function autocomplete(
         if (shown.length > 0) close();
         return false;
       }
-      // With the grey text alone, ↑ drops it and ↓ takes it, once the field had no number to step.
-      if (plain && !event.shiftKey && !boxed && one) {
+      // A key that moves the caret back closes the list; the caret then moves.
+      if (event.key === "ArrowLeft" || event.key === "Home" || event.key === "PageUp") {
+        if (shown.length > 0) close();
+        return false;
+      }
+      // With the grey text alone, ↑ drops it and ↓ takes it at the end, once the field had no number to step.
+      if (plain && !event.shiftKey && !boxed && one && caretAtEnd()) {
         if (event.key === "ArrowUp") {
           close();
           return false;
