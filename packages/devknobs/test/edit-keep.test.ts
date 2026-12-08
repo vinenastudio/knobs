@@ -391,7 +391,7 @@ describe("the keeper", () => {
     keep.stop();
   });
 
-  test("while restored html edits wait, saves nothing new, and makes them on apply, then saves all", async () => {
+  test("while restored html edits wait, saves the new edits with the waiting ones after them, and makes them on apply, then saves all", async () => {
     const list = toKept([
       { id: 1, kind: "attr", target: { selector: "h1" }, property: "title", before: null, after: "a" },
       { id: 2, kind: "text", target: { selector: "h1" }, property: "text", before: "x", after: "y" },
@@ -409,10 +409,44 @@ describe("the keeper", () => {
     await flush();
     expect(keep.waiting()).toHaveLength(2);
     log.record(change("mine"));
-    expect(store.saved).toEqual([]);
+    expect(afters(store)).toEqual(["mine", "a", "y"]);
     keep.applyWaiting();
     expect(keep.waiting()).toEqual([]);
     expect(afters(store)).toEqual(["mine", "a", "y"]);
+    keep.stop();
+  });
+
+  test("an attribute edit left waiting never stops the later edits from being saved, and a reload offers them all", async () => {
+    const store = memoryStore(toKept([{ id: 1, ...change("planted").edit }]).kept);
+    const log = createEditLog();
+    const keep = createKeeper({ log, store, view: VIEW, replay: async () => replayEdits, settled: async () => undefined });
+    keep.restore();
+    await flush();
+    await flush();
+    expect(keep.waiting().map((one) => one.after)).toEqual(["planted"]);
+    for (const value of ["1px", "2px", "3px"]) {
+      log.record({ ...change(""), edit: { kind: "css-value", target: { selector: "h1" }, property: "padding", before: "0px", after: value } });
+    }
+    expect(readKept(store.value)?.edits.map((one) => [one.kind, one.after])).toEqual([
+      ["css-value", "1px"],
+      ["css-value", "2px"],
+      ["css-value", "3px"],
+      ["attr", "planted"],
+    ]);
+    keep.stop();
+    const again = createKeeper({ log: createEditLog(), store, view: {} as Window, settled: async () => undefined });
+    expect(again.offered()).toBe(4);
+    again.stop();
+  });
+
+  test("an edit made in another window while offered leaves the offer and the store as they were", () => {
+    const store = memoryStore(toKept([{ id: 1, ...change("a").edit }, { id: 2, ...change("b").edit }]).kept);
+    const log = createEditLog();
+    const keep = createKeeper({ log, store, view: VIEW, settled: async () => undefined, frame: () => null });
+    expect(keep.offered()).toBe(2);
+    log.record(change("elsewhere", new EventTarget() as unknown as Window));
+    expect(keep.offered()).toBe(2);
+    expect(store.saved).toEqual([]);
     keep.stop();
   });
 

@@ -523,8 +523,9 @@ either; one that is risky only for the element it is on may stay saved, and
 is refused each time it would be made. the list shows what `apply` would
 make: each edit's markup or `name="value"`, cut at 120 characters with
 `show all` for the rest, and `apply` waits until each one is shown whole,
-under `apply only edits you made on this page`. while edits wait, nothing
-new is saved, so what is saved stays as it was. edits made in another page
+under `apply only edits you made on this page`. while edits wait, a new edit
+is saved with the waiting ones after it, so the next reload offers them all
+again and they wait for `apply` again. edits made in another page
 of the site are saved under that page's path, the one it loaded at, also
 once its app's router moved.
 

@@ -160,12 +160,12 @@ export function readKept(value: unknown): KeptEdits | null {
  * read back or that could run a script, and how many more there were. A
  * later edit goes on from those before it, so none past that point is kept.
  */
-export function toKept(list: readonly Edit[]): { kept: KeptEdits; cut: number } {
+export function toKept(list: readonly (Edit | SavedEdit)[]): { kept: KeptEdits; cut: number } {
   const kept: SavedEdit[] = [];
   // The list's brackets, and a comma or the closing bracket after each edit.
   let size = 1;
   for (const edit of list) {
-    const { id: _id, ...saved } = edit;
+    const { id: _id, ...saved }: SavedEdit & { id?: number } = edit;
     size += JSON.stringify(saved).length + 1;
     if (kept.length >= MAX_EDITS || size > MAX_BYTES || !readSavedEdit(saved) || riskyEdit(saved)) break;
     kept.push(saved);
@@ -458,14 +458,17 @@ export function createKeeper(options: KeeperOptions): Keeper {
     }
   }
 
-  /** Save the edits in force, unless restored edits are still to be made, or the store is not known, which would lose them. */
+  /**
+   * Save the edits in force, and after them the restored edits that wait for apply, which are not on the page yet:
+   * a reload offers them all again, and restore holds them again. Not while restored edits are being made, or the store is not known, which would lose them.
+   */
   function save(): void {
-    if (pending || waiting.length > 0 || !known) {
+    if (pending || !known) {
       dirty = true;
       return;
     }
     dirty = false;
-    const { kept } = toKept(keepable());
+    const { kept } = toKept([...keepable(), ...waiting]);
     // What the store holds is in force now: a mount before the panel's unmount offers nothing.
     Reflect.set(view, REPLAYED, true);
     put(kept.edits.length > 0 ? kept : null);
@@ -541,6 +544,8 @@ export function createKeeper(options: KeeperOptions): Keeper {
       dirty = true;
       return;
     }
+    // One made in another window leaves the offer, and the saved set, as they were.
+    if (offer && !log.recorded().some((one) => ours.get(one) === true)) return;
     // A new edit ends the offer, and starts a new saved set.
     offer = null;
     missed = 0;
