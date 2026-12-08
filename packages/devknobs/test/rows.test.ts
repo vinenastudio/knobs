@@ -47,6 +47,7 @@ function quietPrefs(onHandle: (on: boolean) => void = () => {}): LivePrefs {
       changesDiff: false,
       htmlHeight: 200,
       htmlFull: false,
+      agentSend: true,
     }),
     setHandle: onHandle,
     setWidth: () => {},
@@ -54,6 +55,7 @@ function quietPrefs(onHandle: (on: boolean) => void = () => {}): LivePrefs {
     setStylesBox: () => {},
     setChangesDiff: () => {},
     setHtmlSize: () => {},
+    setAgentSend: () => {},
     subscribe: () => () => {},
     destroy: () => {},
   };

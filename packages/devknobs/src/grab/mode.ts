@@ -259,8 +259,8 @@ export function startMode(options: ModeOptions, page: ModePage = PAGE): Mode {
     void delivery.copied.then((copied) => {
       const failed = settledText(elements.length, copied, null);
       if (failed) overlay.toast(failed.text, anchor, failed.good);
-      return delivery.sent.then((sent) => {
-        const settled = sent === null ? null : settledText(elements.length, copied, sent);
+      return Promise.all([delivery.sent, delivery.agent]).then(([sent, agent]) => {
+        const settled = sent === null && agent === null ? null : settledText(elements.length, copied, sent, agent);
         if (settled) overlay.toast(settled.text, anchor, settled.good);
       });
     });

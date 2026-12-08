@@ -20,6 +20,8 @@ export function pageChoices(options: object): MountOptions {
   if (typeof grab === "boolean") chosen.grab = grab;
   if (typeof open === "boolean") chosen.open = open;
   if (isGrabSend(grabSend)) chosen.grabSend = grabSend;
+  const agentPort: unknown = Reflect.get(options, "agentPort");
+  if (typeof agentPort === "number" && Number.isInteger(agentPort) && agentPort > 0 && agentPort < 65536) chosen.agentPort = agentPort;
   if (grabColor !== undefined) {
     const patch = { grabColor };
     try {

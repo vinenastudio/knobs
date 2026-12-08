@@ -401,6 +401,7 @@ export function createPanel(options: PanelOptions = {}): Panel {
     settings.drawHandle(handleShown);
     settings.drawDevIcon(devIconShown(state.panel.devIcon, window.location.hostname));
     settings.drawRealPhone(state.panel.realPhone);
+    settings.drawAgentSend(prefs.get().agentSend);
     const nativeNow = engine.nativeSwitch();
     if (nativeNow) settings.drawNative(nativeNow.on, nativeNow.note);
     settings.drawPrefer();

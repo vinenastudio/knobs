@@ -39,7 +39,8 @@ export const HTML_MIN = 64;
  * version 3 had no word on the box, and version 4 none on the diff and the
  * html editor. Up to version 5 the panel had a width for the rows and the
  * settings, `listWidth`, read as the one width, and another for a view,
- * `viewWidth`, which is dropped.
+ * `viewWidth`, which is dropped. `agentSend` says whether a grab also goes
+ * to the agent's inbox, where a `knobs mcp` listens; older copies leave it alone.
  */
 export interface Prefs {
   handle: boolean;
@@ -49,6 +50,7 @@ export interface Prefs {
   changesDiff: boolean;
   htmlHeight: number;
   htmlFull: boolean;
+  agentSend: boolean;
 }
 
 /** How tall the html editor is: its height in px, and whether it takes the panel's height instead. */
@@ -85,6 +87,8 @@ export function readPrefs(json: string | null | undefined): StoredPrefs {
   if (typeof height === "number" && Number.isFinite(height) && height > 0) prefs.htmlHeight = Math.max(HTML_MIN, height);
   const full: unknown = Reflect.get(value, "htmlFull");
   if (typeof full === "boolean") prefs.htmlFull = full;
+  const agent: unknown = Reflect.get(value, "agentSend");
+  if (typeof agent === "boolean") prefs.agentSend = agent;
   return prefs;
 }
 
@@ -99,6 +103,11 @@ function loadPrefs(): StoredPrefs {
   } catch {
     return {};
   }
+}
+
+/** Whether the user lets grabs go to the agent's inbox, read as each grab goes, so a copy with no panel, as in devknobs' frame, keeps it too. */
+export function agentSendOn(): boolean {
+  return loadPrefs().agentSend !== false;
 }
 
 function keepPrefs(prefs: StoredPrefs): void {
@@ -125,6 +134,8 @@ export interface LivePrefs {
   setChangesDiff(open: boolean): void;
   /** Keep the html editor's height, in px, and whether it takes the panel's height. The size it starts at is not kept. */
   setHtmlSize(size: HtmlSize): void;
+  /** Let grabs go to the agent's inbox or not. On, the default, is not kept. */
+  setAgentSend(on: boolean): void;
   /** Hear the preferences change. Returns the way to stop. */
   subscribe(listener: () => void): () => void;
   destroy(): void;
@@ -140,6 +151,7 @@ export function createPrefs(options: { handle?: boolean } = {}): LivePrefs {
     changesDiff: CHANGES_DIFF,
     htmlHeight: HTML_HEIGHT,
     htmlFull: false,
+    agentSend: true,
   };
   let stored = loadPrefs();
   let prefs = resolvePrefs(base, stored);
@@ -205,6 +217,12 @@ export function createPrefs(options: { handle?: boolean } = {}): LivePrefs {
       else next.htmlHeight = height;
       if (full === base.htmlFull) delete next.htmlFull;
       else next.htmlFull = full;
+      keep(next);
+    },
+    setAgentSend(on) {
+      const next = { ...stored };
+      if (on === base.agentSend) delete next.agentSend;
+      else next.agentSend = on;
       keep(next);
     },
     subscribe(listener) {

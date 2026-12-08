@@ -15,7 +15,7 @@ import { clearForced, type ForcedState, forceState as forceOn } from "./styles/f
 import { watchAnnotations } from "./grab/annotations";
 import { createGrab, type GrabControl } from "./grab/control";
 import { createInspect, type InspectControl, oneAtATime } from "./grab/inspect";
-import { type GrabSend, setGrabSend } from "./grab/send";
+import { type AgentTransport, type GrabSend, setAgent, setGrabSend } from "./grab/send";
 import type { GrabOptions, GrabResult } from "./grab/types";
 import {
   type HostBuild,
@@ -37,6 +37,7 @@ import { createKeys, type KeysStore, type LiveKeys } from "./ui/bindings";
 import { runtimeLabel } from "./ui/footer";
 import { forwardKeys } from "./ui/keys";
 import { createPanel, type Panel, type PanelPrefer } from "./ui/panel";
+import { agentSendOn } from "./ui/prefs";
 import { VERSION } from "./version";
 
 export type {
@@ -104,7 +105,7 @@ export type {
   GrabResult,
   ResolvedSource,
 } from "./grab/types";
-export type { GrabSend } from "./grab/send";
+export type { AgentAnswer, AgentItem, AgentTransport, GrabSend } from "./grab/send";
 
 export interface MountOptions extends engine.EngineOptions {
   /**
@@ -133,6 +134,19 @@ export interface MountOptions extends engine.EngineOptions {
    * function is called with the payload. Either way the copy still happens.
    */
   grabSend?: GrabSend;
+  /**
+   * The port of the agent's inbox on 127.0.0.1, where a running `knobs mcp`
+   * listens. Each grab also goes there from a page on this machine, unless the
+   * user turned it off in the panel's settings. Defaults to 47816, the inbox's
+   * own default (`KNOBS_PORT` sets that one).
+   */
+  agentPort?: number;
+  /**
+   * @internal For the devknobs extension: how a grab reaches the agent's
+   * inbox in place of the page's own request. Not public api: it may change
+   * in any release.
+   */
+  agentTransport?: AgentTransport;
   /**
    * Show the handle on the window's edge while the panel is closed. Defaults
    * to true. With false, the panel key opens it. What the user sets in the
@@ -278,6 +292,7 @@ function attach(options: MountOptions): void {
   });
   keys = live;
   setGrabSend(options.grab !== false ? options.grabSend : undefined);
+  setAgent({ port: options.agentPort, transport: options.agentTransport, on: agentSendOn });
   // Ahead of the panel's keys, so escape ends grab before it closes the panel.
   // A key the panel records is never grab's.
   if (options.grab !== false) {
@@ -365,6 +380,7 @@ function choose(options: MountOptions): void {
 
 function detach(): void {
   setGrabSend(undefined);
+  setAgent({});
   panel?.destroy();
   panel = null;
   grabControl?.destroy();
@@ -395,6 +411,7 @@ function adopt(options: object, take?: Take): void {
   mounted = { ...mounted, ...chosen };
   if (!rebuild) {
     if (chosen.grabSend !== undefined && mounted.grab !== false) setGrabSend(chosen.grabSend);
+    if (chosen.agentPort !== undefined) setAgent({ port: mounted.agentPort, transport: mounted.agentTransport, on: agentSendOn });
     if (!isDevknobsFrame()) choose(chosen);
     return;
   }

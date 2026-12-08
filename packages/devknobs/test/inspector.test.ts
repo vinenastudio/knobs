@@ -629,6 +629,7 @@ describe("the mode of the styles view", () => {
             changesDiff: false,
             htmlHeight: 200,
             htmlFull: false,
+            agentSend: true,
           }),
           setStylesMode: (next) => {
             mode = next;

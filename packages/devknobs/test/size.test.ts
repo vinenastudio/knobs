@@ -268,6 +268,7 @@ function rig(start: Partial<Rig["state"]> = {}, stored: Partial<Prefs> = {}): Ri
     changesDiff: false,
     htmlHeight: 200,
     htmlFull: false,
+    agentSend: true,
     ...stored,
   };
   const kept: number[] = [];
@@ -280,6 +281,7 @@ function rig(start: Partial<Rig["state"]> = {}, stored: Partial<Prefs> = {}): Ri
     setStylesBox: () => {},
     setChangesDiff: () => {},
     setHtmlSize: () => {},
+    setAgentSend: () => {},
     setWidth: (px) => {
       kept.push(px);
       prefs.width = px;

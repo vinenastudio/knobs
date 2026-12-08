@@ -94,6 +94,8 @@ export interface Settings {
   drawDevIcon(shown: boolean): void;
   /** Show whether real phone mode is on. */
   drawRealPhone(on: boolean): void;
+  /** Show whether grabs go to the agent's inbox. */
+  drawAgentSend(on: boolean): void;
   /** Show whether the native driver is on, and why it last went off or on in place of its hint. */
   drawNative(on: boolean, note: string | null): void;
   /** Show who runs the panel, where a host gives the choice. */
@@ -115,6 +117,12 @@ export const KEEP_LABEL = "keep edits after reload";
 
 /** What the keep switch does, under it. */
 export const KEEP_HINT = "saves your Elements edits on this page, and offers to restore them after a reload.";
+
+/** The title of the switch that lets grabs go to the agent's inbox. */
+export const AGENT_LABEL = "send grabs to the agent";
+
+/** What the agent switch does, under it. */
+export const AGENT_HINT = "each grab also goes to a running knobs mcp, so your agent gets it without a paste.";
 
 export interface KeepRow {
   /** The row, hidden while there is no keeper. */
@@ -330,6 +338,23 @@ export function createSettings(context: SettingsContext): Settings {
       context.setRealPhone(realPhoneSwitch.getAttribute("aria-checked") !== "true"),
     );
   }
+  const agentSwitch = button("switch row-control", "");
+  if (grab) {
+    agentSwitch.setAttribute("role", "switch");
+    agentSwitch.setAttribute("aria-label", AGENT_LABEL);
+    const hint = el("div", "row-hint", AGENT_HINT);
+    hint.id = "devknobs-agent-hint";
+    agentSwitch.setAttribute("aria-describedby", hint.id);
+    const row = rowBox({
+      main: el("div", "main"),
+      glyph: icon("square-dashed-mouse-pointer"),
+      title: AGENT_LABEL,
+      ends: [agentSwitch],
+    }).box;
+    row.append(hint);
+    keysView.append(row);
+    agentSwitch.addEventListener("click", () => prefs.setAgentSend(!prefs.get().agentSend));
+  }
   const devIconSwitch = button("switch row-control", "");
   devIconSwitch.setAttribute("role", "switch");
   devIconSwitch.setAttribute("aria-label", "dev tab icon");
@@ -517,6 +542,9 @@ export function createSettings(context: SettingsContext): Settings {
     },
     drawRealPhone(on: boolean): void {
       mark(realPhoneSwitch, on, "aria-checked");
+    },
+    drawAgentSend(on: boolean): void {
+      mark(agentSwitch, on, "aria-checked");
     },
     drawNative(on: boolean, note: string | null): void {
       mark(nativeSwitch, on, "aria-checked");

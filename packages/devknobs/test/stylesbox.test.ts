@@ -435,6 +435,7 @@ describe("the fold of the box in the preferences", () => {
       changesDiff: false,
       htmlHeight: 200,
       htmlFull: false,
+      agentSend: true,
     });
     const node = start(doors(prefs));
     view?.show(as(save));

@@ -18,6 +18,7 @@ const BASE: Prefs = {
   changesDiff: false,
   htmlHeight: 200,
   htmlFull: false,
+  agentSend: true,
 };
 
 describe("readPrefs", () => {
@@ -77,6 +78,7 @@ describe("readPrefs", () => {
       changesDiff: false,
       htmlHeight: 200,
       htmlFull: false,
+      agentSend: true,
     });
     expect(readPrefs(JSON.stringify({ v: 7, handle: false, width: 300 }))).toEqual({});
   });
@@ -92,6 +94,7 @@ describe("readPrefs", () => {
       changesDiff: false,
       htmlHeight: 200,
       htmlFull: false,
+      agentSend: true,
     });
   });
 
@@ -237,6 +240,7 @@ describe("createPrefs", () => {
       changesDiff: false,
       htmlHeight: 200,
       htmlFull: false,
+      agentSend: true,
     });
     prefs.setWidth(320);
     expect(JSON.parse(local.get(oldKey(PREFS_KEY)) ?? "")).toEqual({ v: PREFS_VERSION, handle: false });
@@ -258,6 +262,7 @@ describe("createPrefs", () => {
       changesDiff: false,
       htmlHeight: 200,
       htmlFull: false,
+      agentSend: true,
     });
     prefs.destroy();
   });

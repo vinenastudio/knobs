@@ -12,10 +12,15 @@ export function copiedText(count: number): string {
 }
 
 /**
- * What the toast says once the copy and the send are done, and whether that went well.
- * Null where the first toast still holds: a copy with no target.
+ * What the toast says once the copy, the send and the agent's inbox are done, and whether
+ * that went well. `agent` is the folder of the session the grab went to, null where it did
+ * not go. Null where the first toast still holds: a copy that went nowhere else.
  */
-export function settledText(count: number, copied: boolean, sent: boolean | null): { text: string; good: boolean } | null {
+export function settledText(count: number, copied: boolean, sent: boolean | null, agent: string | null = null): { text: string; good: boolean } | null {
+  if (sent !== false && agent !== null) {
+    const went = agent ? `Sent to ${agent}` : "Sent";
+    return { text: copied ? `${copiedText(count)} · ${went}` : went, good: true };
+  }
   if (sent === true) return { text: copied ? `${copiedText(count)} · Sent` : "Sent", good: true };
   if (sent === false) return { text: copied ? "Send failed" : "Copy and send failed", good: false };
   return copied ? null : { text: "Copy failed", good: false };
