@@ -270,7 +270,8 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
   /** Whether a node is out of the section now, or in a part of it that is hidden. */
   function unseen(at: Element): boolean {
     if (node.hidden || !node.contains(at)) return true;
-    for (let up: Element | null = at; up && up !== node; up = up.parentElement) if ((up as HTMLElement).hidden) return true;
+    if ("hidden" in at && at.hidden) return true;
+    for (let up = at.parentElement; up && up !== node; up = up.parentElement) if (up.hidden) return true;
     return false;
   }
 
