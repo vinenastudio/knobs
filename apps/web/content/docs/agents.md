@@ -58,8 +58,9 @@ mkdir -p .claude/skills && cp -R node_modules/@vinena/knobs/skills/knobs .claude
 
 `npx @vinena/knobs mcp` is an mcp server a coding agent starts in the
 project's folder. pages on localhost send items to it, and the agent reads
-them with `pending_items` and `get_item` and closes them with `mark_done`. for
-claude code:
+them with `pending_items` and `get_item` and closes them with `mark_done`. a
+page whose origin no session serves goes to the only session running, and
+only when that session serves no origin at all. for claude code:
 
 ```sh
 claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
@@ -76,9 +77,11 @@ claude plugin install knobs@knobs
 ```
 
 its hooks give claude the new items on each prompt and after each tool call,
-and a background `Stop` hook wakes an idle session when an item comes. to get
-each item as a channel event instead, turn channel mode on with
-`KNOBS_CHANNEL=1`:
+and a background `Stop` hook wakes an idle session when an item comes. each
+session takes only the items sent to its own knobs mcp, about 9,000
+characters at a time; a longer item comes with a line to read it with
+`get_item`. subagents get none. to get each item as a channel event instead, turn channel mode on with
+`KNOBS_CHANNEL=1`, which also turns the hooks off:
 
 ```sh
 KNOBS_CHANNEL=1 claude --dangerously-load-development-channels plugin:knobs@knobs

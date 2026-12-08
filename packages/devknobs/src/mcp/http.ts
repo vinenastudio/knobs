@@ -100,6 +100,7 @@ export function parseItem(raw: string, requestOrigin: string | undefined): { ori
   if (typeof rawPage === "string" && originOf(rawPage)) page = new URL(rawPage).href;
   const origin = originOf(typeof rawOrigin === "string" ? rawOrigin : (page ?? requestOrigin ?? ""));
   if (!origin) return "bad origin";
+  if (page && originOf(page) !== origin) return "origin mismatch";
   const content: unknown = typeof payload === "object" && payload !== null ? Reflect.get(payload, "content") : undefined;
   const text = typeof rawText === "string" ? rawText : typeof content === "string" ? content : "";
   if (text.trim() === "") return "no text";

@@ -13,7 +13,7 @@ import { VERSION } from "../version";
 import { extraExtensionIds, hubPort, startHub } from "./http";
 import { claimItem, ensureInbox, inboxDir, isItemId, type Item, markDone, pendingIds, pendingItems, prune } from "./inbox";
 import { renderItem, renderPending } from "./render";
-import { alive, isLocalOrigin, originOf, removeSession, type Session, saveSession } from "./sessions";
+import { alive, claudeAbove, isLocalOrigin, originOf, removeSession, type Session, saveSession } from "./sessions";
 
 /** The protocol revisions this server speaks, newest first. Not 2026-07-28: a channel server must not negotiate it. */
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
@@ -112,7 +112,7 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
   ensureInbox(inbox);
   const pruned = prune(inbox);
   if (pruned > 0) log(`pruned ${pruned} old items`);
-  const session: Session = { pid: process.pid, cwd, inbox, origins, extensions: extraExtensionIds(env), started: Date.now() };
+  const session: Session = { pid: process.pid, cwd, inbox, origins, extensions: extraExtensionIds(env), started: Date.now(), claude: claudeAbove(process.ppid) };
   saveSession(session);
   const stopHub = startHub(hubPort(env), env, log);
   log(`inbox ${inbox}`);

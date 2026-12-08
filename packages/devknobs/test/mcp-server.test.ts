@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RETRY } from "../src/mcp/http";
 import { DATA_LINE, DO_LINE } from "../src/mcp/render";
+import { claudeAbove } from "../src/mcp/sessions";
 
 let home = "";
 let built = "";
@@ -148,6 +149,8 @@ describe("knobs mcp", () => {
 
     const sessionFile = join(home, ".knobs", "sessions", `${server.child.pid}.json`);
     expect(existsSync(sessionFile)).toBe(true);
+    // The Claude Code process above the server, the one the plugin's hooks match: here the one above this test, if any.
+    expect(JSON.parse(readFileSync(sessionFile, "utf8")).claude).toBe(claudeAbove(process.pid));
     server.child.stdin.end();
     expect(await exited(server)).toBe(0);
     expect(existsSync(sessionFile)).toBe(false);

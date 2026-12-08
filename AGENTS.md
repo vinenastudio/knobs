@@ -171,6 +171,7 @@ Web app (`apps/web`): `pnpm --filter @knobs/web dev` (:3000 standalone, or portl
 - When everything is broken for no reason: `pnpm bad-day` (kills dev processes, removes every node_modules/cache/generated dir, prunes the pnpm store, reinstalls). Preview with `DRY_RUN=1 pnpm bad-day`.
 - Claude Code hooks (`.claude/settings.json`): every Write/Edit is auto-formatted (oxfmt) and auto-fixed (oxlint) on save; a Stop hook runs `pnpm typecheck` and blocks the stop if types are broken.
 - Agent skills for the stack live in `.claude/skills/` (committed, pinned by `skills-lock.json`). Maintenance: `npx skills update` refreshes them; `pnpm skills:check` warns when a dep's installed major drifts from what its skill was last verified against (`skills.versions.json`); after a major dep bump, update the skill, re-verify, bump `checkedMajor`. MCP servers are pinned by exact version in `.mcp.json`.
+- The knobs Claude Code plugin's `plugins/knobs/.mcp.json` runs `@vinena/knobs@<version>`, pinned to `packages/devknobs/package.json`'s version: a release PR bumps both (`test/claude-plugin.test.ts` fails when they differ).
 - Renovate bumps deps (minor/patch grouped weekly, majors gated behind the dependency dashboard).
 
 ## CI/CD

@@ -4,8 +4,9 @@
  * page origins it serves. The hub reads them to route what a page sends, and
  * lets the extensions any of them names send.
  */
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import process from "node:process";
 import { inboxDir, knobsHome, privateDirs, writeAtomic } from "./inbox";
 
@@ -19,6 +20,8 @@ export interface Session {
   extensions: string[];
   /** When it started, in ms since the epoch. */
   started: number;
+  /** The pid of the Claude Code process it runs under, the nearest `claude` above it, or null. The plugin's hooks match it with their own. */
+  claude?: number | null;
 }
 
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/;
@@ -50,6 +53,28 @@ export function isLocalOrigin(origin: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The nearest process at or above `pid` whose command is `claude`, Claude
+ * Code, walking parents with `ps` at most `depth` steps; null with none or
+ * no `ps`. The same walk as `claudeAbove` in plugins/knobs/hooks/knobs-hook.mjs.
+ */
+export function claudeAbove(pid: number, depth = 12): number | null {
+  let at = pid;
+  for (let i = 0; i < depth && at > 1; i += 1) {
+    let out: string;
+    try {
+      out = execFileSync("ps", ["-o", "ppid=,comm=", "-p", String(at)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      return null;
+    }
+    const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(out);
+    if (!match) return null;
+    if (basename(match[2] ?? "") === "claude") return at;
+    at = Number(match[1]);
+  }
+  return null;
 }
 
 /** Write a session's file whole. */
@@ -120,10 +145,11 @@ export function liveSessions(): Session[] {
 
 /**
  * The session a page's item goes to: the newest that serves its origin,
- * else the only session there is, else null.
+ * else the only session there is when it serves no origin at all, else null.
  */
 export function route(sessions: readonly Session[], origin: string): Session | null {
   const serving = sessions.filter((session) => session.origins.includes(origin)).sort((a, b) => b.started - a.started);
   if (serving[0]) return serving[0];
-  return sessions.length === 1 ? (sessions[0] ?? null) : null;
+  const only = sessions.length === 1 ? sessions[0] : undefined;
+  return only && only.origins.length === 0 ? only : null;
 }

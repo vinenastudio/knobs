@@ -2,7 +2,7 @@
   "mcpServers": {
     "knobs": {
       "command": "npx",
-      "args": ["-y", "@vinena/knobs@latest", "mcp"],
+      "args": ["-y", "@vinena/knobs@0.7.8", "mcp"],
       "env": { "KNOBS_CHANNEL": "${KNOBS_CHANNEL:-0}" }
     }
   }

@@ -124,8 +124,9 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
   than 7 days are removed when a server starts. the folders under `~/.knobs`
   are the user's only (0700), and so are the files (0600).
 - each running server writes `~/.knobs/sessions/<pid>.json` with its folder,
-  the page origins it serves and the extension ids in its
-  `KNOBS_EXTENSION_IDS`, and removes it when it exits.
+  the page origins it serves, the extension ids in its
+  `KNOBS_EXTENSION_IDS` and `claude`, the pid of the claude code process it
+  runs under (null outside claude code), and removes it when it exits.
 - the origins a server serves come from `--origin <url>` (repeat it),
   `KNOBS_ORIGINS` (a comma list) and the `serve_origin` tool.
 - one server at a time listens on `http://127.0.0.1:47816` (`KNOBS_PORT` to
@@ -133,7 +134,8 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
   seconds, so one takes over when it exits.
 - `POST /items` with `{ "type": "knobs.grab", "origin", "page", "text", "payload" }`
   as json puts an item in the inbox of the server that serves the page's
-  origin, or of the only server running. with none that fits it answers 409
+  origin, or of the only server running when it serves no origin at all. a
+  server that serves other origins never gets it: with none that fits it answers 409
   `{ "error": "no session" }`, else `{ "ok": true, "session": { "cwd" } }`,
   where `cwd` is the folder's name only. `GET /sessions` lists each server's
   folder name and origins.
@@ -141,7 +143,8 @@ claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
   pages on localhost, 127.0.0.1, `[::1]` or a `.localhost` name, from the
   knobs extension (more extension ids in `KNOBS_EXTENSION_IDS` of any running
   server), or from no page at all. a page sends only for itself: a body whose
-  origin is not the request's `Origin` gets 400 `{ "error": "origin mismatch" }`.
+  origin is not the request's `Origin`, or whose `page` is on another origin
+  than its `origin`, gets 400 `{ "error": "origin mismatch" }`.
   a body is json and at most 256 KB, and its text at most 32 KB (413
   `{ "error": "too big" }`). one origin sends at most 30 items a minute (429).
 - it is for a machine with one user. any process on it can post to the port,
@@ -172,14 +175,26 @@ claude plugin marketplace add vinenastudio/knobs
 claude plugin install knobs@knobs
 ```
 
-- the plugin's mcp server is `npx -y @vinena/knobs@latest mcp`, run for the
-  project claude code has open (`CLAUDE_PROJECT_DIR`).
+- the plugin's mcp server is `npx -y @vinena/knobs@<version> mcp`, pinned to
+  the version of knobs the plugin ships with, run for the project claude code
+  has open (`CLAUDE_PROJECT_DIR`).
 - three hooks read the same inbox. each claims an item by moving it to
   `taken/` with `claimedBy` set to `hook:<session id>`, so an item is given
   once, and `mark_done` still works on it.
+- a hook takes an item sent to no server, to a server that has exited, or to
+  its own session's server: the one whose `claude` is the claude code
+  process the hook runs under. an item sent to another live session's
+  server stays pending for that session.
 - on each prompt (`UserPromptSubmit`) and after each tool call
   (`PostToolUse`), the new items go into claude's context, fenced as data,
   with the line to make the change now and call `mark_done` with the id.
+  claude code takes at most 10,000 characters of context from a hook, so a
+  hook hands over items, oldest first, while they stay under about 9,000; the
+  rest wait for the next hook. an item longer than that alone is not claimed:
+  the hook gives the line `knobs item <id> from <page> is long: call the
+knobs get_item tool with id <id>` in its place.
+- the hooks do nothing in a subagent (a hook input with `agent_id`): the
+  items go to the main session.
 - when claude stops (`Stop`, run in the background with `asyncRewake` and a
   `timeout` of 7200 seconds), a watcher waits for the next item. when one
   comes, it exits 2 with the item on stderr, which wakes the idle session.
@@ -187,7 +202,9 @@ claude plugin install knobs@knobs
   after two hours it stops, and the next prompt picks the items up.
 - the power path is the knobs mcp as a channel, so each item arrives as a
   `<channel>` event. the plugin's `.mcp.json` passes `KNOBS_CHANNEL` from the
-  shell to its server, so set it where you start claude:
+  shell to its server, and the hooks see the same variable and hand over
+  nothing while it is `1`, so the one variable turns on both. set it where
+  you start claude:
 
 ```sh
 KNOBS_CHANNEL=1 claude --dangerously-load-development-channels plugin:knobs@knobs

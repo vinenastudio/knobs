@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { allowedHost, allowedOrigin, EXTENSION_ID, extensionIds, MAX_BODY, MAX_TEXT, RATE, startHub } from "../src/mcp/http";
+import { allowedHost, allowedOrigin, EXTENSION_ID, extensionIds, MAX_BODY, MAX_TEXT, parseItem, RATE, startHub } from "../src/mcp/http";
 import { inboxDir, pendingItems } from "../src/mcp/inbox";
 import { removeSession, route, type Session, saveSession, sessionsDir } from "../src/mcp/sessions";
 
@@ -71,12 +71,24 @@ const item = (page: string, extra: object = {}): string => JSON.stringify({ type
 describe("route", () => {
   const a: Session = { pid: 1, cwd: "/a", inbox: "", origins: ["http://localhost:3000"], extensions: [], started: 1 };
   const b: Session = { pid: 2, cwd: "/b", inbox: "", origins: ["http://localhost:3000", "https://web.localhost"], extensions: [], started: 2 };
-  test("the newest session serving the origin, else the only one, else none", () => {
+  const bare: Session = { pid: 3, cwd: "/c", inbox: "", origins: [], extensions: [], started: 3 };
+  test("the newest session serving the origin, else the only one when it serves none, else none", () => {
     expect(route([a, b], "http://localhost:3000")).toBe(b);
     expect(route([a, b], "https://web.localhost")).toBe(b);
-    expect(route([a], "http://localhost:4000")).toBe(a);
+    expect(route([bare], "http://localhost:4000")).toBe(bare);
+    expect(route([a], "http://localhost:4000")).toBeNull();
+    expect(route([a, bare], "http://localhost:4000")).toBeNull();
     expect(route([a, b], "http://localhost:4000")).toBeNull();
     expect(route([], "http://localhost:3000")).toBeNull();
+  });
+});
+
+describe("parseItem", () => {
+  test("a page on another origin than the body's is an origin mismatch", () => {
+    const body = (extra: object): string => JSON.stringify({ type: "knobs.grab", text: "x", ...extra });
+    expect(parseItem(body({ origin: "http://localhost:3000", page: "http://localhost:4000/" }), `chrome-extension://${EXTENSION_ID}`)).toBe("origin mismatch");
+    expect(parseItem(body({ origin: "http://localhost:3000", page: "http://localhost:3000/a" }), undefined)).toMatchObject({ origin: "http://localhost:3000", page: "http://localhost:3000/a" });
+    expect(parseItem(body({ origin: "http://localhost:3000" }), undefined)).toMatchObject({ origin: "http://localhost:3000", page: "http://localhost:3000" });
   });
 });
 
@@ -159,7 +171,7 @@ describe("hub", () => {
   });
 
   test("text over 32 KB is 413; more than 30 items a minute from one origin is 429", async () => {
-    const one = session(["http://localhost:7000"]);
+    const one = session(["http://localhost:7000", "http://localhost:7001"]);
     const big = await call("POST", "/items", json, item("http://localhost:7000/", { text: "a".repeat(MAX_TEXT + 1) }));
     expect(big.status).toBe(413);
     expect(JSON.parse(big.body)).toEqual({ error: "too big" });
@@ -171,8 +183,8 @@ describe("hub", () => {
     expect((await call("POST", "/items", json, item("http://localhost:7001/"))).status).toBe(200);
   });
 
-  test("with no match, the only session gets it; with two, 409", async () => {
-    const only = session(["http://localhost:3000"]);
+  test("with no match, the only session gets it where it serves no origin; else 409", async () => {
+    const only = session([]);
     const answer = await call("POST", "/items", json, item("http://localhost:5173/"));
     expect(answer.status).toBe(200);
     expect(pendingItems(only.inbox)).toHaveLength(1);
@@ -180,6 +192,10 @@ describe("hub", () => {
     const two = await call("POST", "/items", json, item("http://localhost:5173/"));
     expect(two.status).toBe(409);
     expect(JSON.parse(two.body)).toEqual({ error: "no session" });
+    removeSession(only.pid);
+    const registered = await call("POST", "/items", json, item("http://localhost:5173/"));
+    expect(registered.status).toBe(409);
+    expect(pendingItems(only.inbox)).toHaveLength(1);
   });
 
   test("with no session at all, 409", async () => {

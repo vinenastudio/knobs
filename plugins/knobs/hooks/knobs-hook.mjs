@@ -13,8 +13,15 @@
  *   writes its token to `stop.pid`, and an older one that finds another token
  *   exits 0.
  *
+ * It takes an item sent to another live session's server only where that
+ * server runs under the same Claude Code process. It hands over at most
+ * `BUDGET` characters at a time. It does nothing for a subagent
+ * (`agent_id`), and nothing with `KNOBS_CHANNEL=1`, when the server's
+ * channel hands the items over.
+ *
  * No dependencies: it runs from the plugin's folder with plain node.
  */
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
@@ -27,7 +34,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import process from 'node:process';
 import { clearInterval, clearTimeout, setInterval, setTimeout } from 'node:timers';
 
@@ -38,6 +45,9 @@ const WAIT = Number(process.env.KNOBS_STOP_WAIT_MS) || 7_190_000;
 
 /** How often `stop` reads the inbox when no file event came, in ms. */
 const POLL = 1000;
+
+/** The most text one hook hands over: under Claude Code's 10,000 character cap on `additionalContext`. */
+const BUDGET = 9000;
 
 /** The same folder as `inboxDir` in packages/devknobs/src/mcp/inbox.ts. */
 function inboxDir(cwd) {
@@ -67,25 +77,123 @@ function writeAtomic(dir, name, data) {
   renameSync(tmp, join(dir, name));
 }
 
-/** Claim every pending item for `by`, oldest first. None when the inbox is not there. */
+function readJson(file) {
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8'));
+    return value && typeof value === 'object' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+/**
+ * The nearest process at or above `pid` whose command is `claude`, Claude
+ * Code, walking parents with `ps` at most `depth` steps; null with none or no
+ * `ps`. The same walk as `claudeAbove` in packages/devknobs/src/mcp/sessions.ts.
+ * `KNOBS_HOOK_CLAUDE_PID` stands in for it in tests.
+ */
+function claudeAbove(pid, depth = 12) {
+  const stand = Number(process.env.KNOBS_HOOK_CLAUDE_PID);
+  if (Number.isInteger(stand) && stand > 0) {
+    return stand;
+  }
+  let at = pid;
+  for (let i = 0; i < depth && at > 1; i += 1) {
+    let out;
+    try {
+      out = execFileSync('ps', ['-o', 'ppid=,comm=', '-p', String(at)], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      return null;
+    }
+    const match = /^\s*(\d+)\s+(.+?)\s*$/.exec(out);
+    if (!match) {
+      return null;
+    }
+    if (basename(match[2]) === 'claude') {
+      return at;
+    }
+    at = Number(match[1]);
+  }
+  return null;
+}
+
+/**
+ * Whether this session may take an item: one sent to no server, to one that
+ * is gone, or to this session's own, the server under the same Claude Code
+ * process as this hook. `ps` runs only for an item sent to a live server.
+ */
+function forUs(item, own) {
+  const to = item.to;
+  if (!Number.isInteger(to) || !alive(to)) {
+    return true;
+  }
+  const claude = readJson(
+    join(process.env.HOME || homedir(), '.knobs', 'sessions', `${to}.json`),
+  )?.claude;
+  return Number.isInteger(claude) && claude === own();
+}
+
+/** The line for an item too long to hand over here. */
+function longLine(item) {
+  return `knobs item ${item.id} from ${String(item.page ?? '')} is long: call the knobs get_item tool with id ${item.id}`;
+}
+
+/**
+ * Claim the pending items for `by`, oldest first, one at a time while their
+ * text stays under `BUDGET`, and give that text; the rest stay pending. An
+ * item longer than that alone is not claimed and gets a line to fetch it with
+ * `get_item`. Empty when there is nothing.
+ */
 function claimAll(dir, by) {
   let names;
   try {
     names = readdirSync(dir);
   } catch {
-    return [];
+    return '';
   }
   const ids = names
     .filter((name) => name.endsWith('.json') && ID.test(name.slice(0, -5)))
     .map((name) => name.slice(0, -5))
     .toSorted();
   if (ids.length === 0) {
-    return [];
+    return '';
   }
-  mkdirSync(join(dir, 'taken'), { mode: 0o700, recursive: true });
-  chmodSync(join(dir, 'taken'), 0o700);
+  let ownClaude;
+  const own = () => {
+    if (ownClaude === undefined) {
+      ownClaude = claudeAbove(process.ppid);
+    }
+    return ownClaude;
+  };
   const items = [];
+  const long = [];
+  const text = () => [...(items.length > 0 ? [render(items)] : []), ...long].join('\n');
   for (const id of ids) {
+    const item = readJson(join(dir, `${id}.json`));
+    if (!item || item.id !== id || !forUs(item, own)) {
+      continue;
+    }
+    if (render([item]).length > BUDGET) {
+      long.push(longLine(item));
+      continue;
+    }
+    if (render([...items, item]).length + long.join('\n').length + 1 > BUDGET) {
+      break;
+    }
+    mkdirSync(join(dir, 'taken'), { mode: 0o700, recursive: true });
+    chmodSync(join(dir, 'taken'), 0o700);
     const taken = join(dir, 'taken', `${id}.json`);
     try {
       renameSync(join(dir, `${id}.json`), taken);
@@ -93,17 +201,13 @@ function claimAll(dir, by) {
       // Claimed by another hook or the mcp server first.
       continue;
     }
-    try {
-      const item = JSON.parse(readFileSync(taken, 'utf8'));
-      if (item && typeof item === 'object' && item.id === id) {
-        writeAtomic(join(dir, 'taken'), `${id}.json`, JSON.stringify({ ...item, claimedBy: by }));
-        items.push(item);
-      }
-    } catch {
-      // Not an item after all.
+    const claimed = readJson(taken);
+    if (claimed && claimed.id === id) {
+      writeAtomic(join(dir, 'taken'), `${id}.json`, JSON.stringify({ ...claimed, claimedBy: by }));
+      items.push(claimed);
     }
   }
-  return items;
+  return text();
 }
 
 /** The lines in a code fence longer than any run of backticks in them. */
@@ -126,12 +230,12 @@ function render(items) {
 }
 
 function context(dir, event, by) {
-  const items = claimAll(dir, by);
-  if (items.length > 0) {
+  const text = claimAll(dir, by);
+  if (text) {
     process.stdout.write(
       JSON.stringify({
         hookSpecificOutput: {
-          additionalContext: render(items),
+          additionalContext: text,
           hookEventName: event,
         },
       }),
@@ -148,9 +252,7 @@ function stop(dir, by) {
   }
   const pidfile = join(dir, 'stop.pid');
   const token = `${process.pid}-${randomBytes(4).toString('hex')}`;
-  const tmp = join(dir, `.tmp-${randomBytes(6).toString('hex')}`);
-  writeFileSync(tmp, token, { mode: 0o600 });
-  renameSync(tmp, pidfile);
+  writeAtomic(dir, 'stop.pid', token);
   const owns = () => {
     try {
       return readFileSync(pidfile, 'utf8') === token;
@@ -184,9 +286,9 @@ function stop(dir, by) {
         finish(0);
         return;
       }
-      const items = claimAll(dir, by);
-      if (items.length > 0) {
-        finish(2, render(items));
+      const text = claimAll(dir, by);
+      if (text) {
+        finish(2, text);
       }
     };
     try {
@@ -200,19 +302,27 @@ function stop(dir, by) {
 }
 
 const mode = process.argv[2];
-const input = readInput();
-const project =
-  process.env.CLAUDE_PROJECT_DIR || (typeof input.cwd === 'string' && input.cwd) || process.cwd();
-const dir = inboxDir(project);
-const by = `hook:${typeof input.session_id === 'string' && input.session_id ? input.session_id : process.pid}`;
 
-if (mode === 'prompt') {
-  process.exitCode = context(dir, 'UserPromptSubmit', by);
-} else if (mode === 'tool') {
-  process.exitCode = context(dir, 'PostToolUse', by);
-} else if (mode === 'stop') {
-  process.exitCode = await stop(dir, by);
-} else {
+if (mode !== 'prompt' && mode !== 'tool' && mode !== 'stop') {
   process.stderr.write('usage: knobs-hook.mjs prompt|tool|stop\n');
   process.exitCode = 1;
+} else if (process.env.KNOBS_CHANNEL === '1') {
+  // Channel mode: the knobs mcp hands the items over as channel events.
+  process.exitCode = 0;
+} else {
+  const input = readInput();
+  const project =
+    process.env.CLAUDE_PROJECT_DIR || (typeof input.cwd === 'string' && input.cwd) || process.cwd();
+  const dir = inboxDir(project);
+  const by = `hook:${typeof input.session_id === 'string' && input.session_id ? input.session_id : process.pid}`;
+  if (typeof input.agent_id === 'string' && input.agent_id) {
+    // A subagent: the items go to the main session.
+    process.exitCode = 0;
+  } else if (mode === 'prompt') {
+    process.exitCode = context(dir, 'UserPromptSubmit', by);
+  } else if (mode === 'tool') {
+    process.exitCode = context(dir, 'PostToolUse', by);
+  } else {
+    process.exitCode = await stop(dir, by);
+  }
 }

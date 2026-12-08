@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claimItem, inboxDir, markDone, writeItem } from "../src/mcp/inbox";
@@ -11,6 +11,7 @@ const HOOK = join(import.meta.dir, "../../../plugins/knobs/hooks/knobs-hook.mjs"
 let home = "";
 const before = process.env.HOME;
 const running: ChildProcessWithoutNullStreams[] = [];
+const sleepers: ChildProcess[] = [];
 
 beforeAll(() => {
   home = mkdtempSync(join(tmpdir(), "knobs-hook-home-"));
@@ -18,7 +19,7 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  for (const one of running) one.kill();
+  for (const one of [...running, ...sleepers]) one.kill();
   process.env.HOME = before;
   rmSync(home, { recursive: true, force: true });
 });
@@ -30,7 +31,7 @@ interface Run {
 
 function hook(mode: string, input: object, env: Record<string, string> = {}): Run {
   const started = performance.now();
-  const child = spawn("node", [HOOK, mode], { env: { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, ...env } });
+  const child = spawn("node", [HOOK, mode], { env: { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_CHANNEL: "", KNOBS_HOOK_CLAUDE_PID: "", ...env } });
   running.push(child);
   let stdout = "";
   let stderr = "";
@@ -47,8 +48,19 @@ function project(): string {
   return mkdtempSync(join(home, "project-"));
 }
 
-function drop(cwd: string, text = "make the button blue"): string {
-  return writeItem(inboxDir(cwd), { type: "knobs.grab", origin: "http://localhost:3000", page: "http://localhost:3000/", text, payload: null }).id;
+function drop(cwd: string, text = "make the button blue", to?: number): string {
+  return writeItem(inboxDir(cwd), { type: "knobs.grab", origin: "http://localhost:3000", page: "http://localhost:3000/", text, payload: null, ...(to === undefined ? {} : { to }) }).id;
+}
+
+/** A live process standing in for a knobs mcp server, with its session file naming the Claude Code pid it runs under. */
+function server(claude: number | null): number {
+  const sleeper = spawn("sleep", ["60"], { stdio: "ignore" });
+  sleepers.push(sleeper);
+  const pid = sleeper.pid ?? 0;
+  const dir = join(home, ".knobs", "sessions");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${pid}.json`), JSON.stringify({ pid, cwd: home, origins: [], extensions: [], started: Date.now(), claude }));
+  return pid;
 }
 
 async function until(check: () => boolean, ms = 5000): Promise<void> {
@@ -156,5 +168,76 @@ describe("the knobs hook", () => {
     mkdirSync(inboxDir(cwd), { recursive: true });
     const out = await hook("stop", { cwd }, { KNOBS_STOP_WAIT_MS: "300" }).done;
     expect(out).toMatchObject({ code: 0, stderr: "" });
+  });
+
+  test("takes an item sent to a live server only where that server runs under the same Claude Code", async () => {
+    const cwd = project();
+    const dir = inboxDir(cwd);
+    const ours = drop(cwd, "to our server", server(4242));
+    const theirs = drop(cwd, "to another session's server", server(4343));
+    const unknown = drop(cwd, "to a server with no claude", server(null));
+    const gone = drop(cwd, "to a server that exited", 2 ** 22 + 12345);
+    const none = drop(cwd, "to nobody");
+    const { stdout } = await hook("tool", { cwd }, { KNOBS_HOOK_CLAUDE_PID: "4242" }).done;
+    const context: string = JSON.parse(stdout).hookSpecificOutput.additionalContext;
+    for (const id of [ours, gone, none]) {
+      expect(context).toContain(id);
+      expect(existsSync(join(dir, "taken", `${id}.json`))).toBe(true);
+    }
+    for (const id of [theirs, unknown]) {
+      expect(context).not.toContain(id);
+      expect(existsSync(join(dir, `${id}.json`))).toBe(true);
+    }
+  });
+
+  test("hands over at most about 9,000 characters; the rest stay pending for the next hook", async () => {
+    const cwd = project();
+    const dir = inboxDir(cwd);
+    // Oldest first: ids sort by time, then by their random tail.
+    const ids = [1, 2, 3, 4].map((n) => drop(cwd, `${n} ${"x".repeat(3000)}`)).toSorted();
+    const first = await hook("prompt", { cwd }).done;
+    const context: string = JSON.parse(first.stdout).hookSpecificOutput.additionalContext;
+    expect(context.length).toBeLessThan(9000);
+    expect(context.startsWith("knobs: the user sent 2 changes")).toBe(true);
+    expect(ids.map((id) => context.includes(`id: ${id}`))).toEqual([true, true, false, false]);
+    expect(ids.map((id) => existsSync(join(dir, `${id}.json`)))).toEqual([false, false, true, true]);
+    const second = await hook("prompt", { cwd }).done;
+    const rest: string = JSON.parse(second.stdout).hookSpecificOutput.additionalContext;
+    expect(ids.map((id) => rest.includes(`id: ${id}`))).toEqual([false, false, true, true]);
+  });
+
+  test("an item too long alone is not claimed: a line says to call get_item, in context and in stop", async () => {
+    const cwd = project();
+    const dir = inboxDir(cwd);
+    const id = drop(cwd, "y".repeat(9500));
+    const short = drop(cwd, "short one");
+    const { stdout } = await hook("tool", { cwd }).done;
+    const context: string = JSON.parse(stdout).hookSpecificOutput.additionalContext;
+    expect(context).toContain(`knobs item ${id} from http://localhost:3000/ is long: call the knobs get_item tool with id ${id}`);
+    expect(context).not.toContain("yyyy");
+    expect(context).toContain(`id: ${short}`);
+    expect(existsSync(join(dir, `${id}.json`))).toBe(true);
+    const stopped = await hook("stop", { cwd }, { KNOBS_STOP_WAIT_MS: "5000" }).done;
+    expect(stopped.code).toBe(2);
+    expect(stopped.stderr).toBe(`knobs item ${id} from http://localhost:3000/ is long: call the knobs get_item tool with id ${id}\n`);
+    expect(existsSync(join(dir, `${id}.json`))).toBe(true);
+  });
+
+  test("does nothing for a subagent or with KNOBS_CHANNEL=1", async () => {
+    const cwd = project();
+    const dir = inboxDir(cwd);
+    const id = drop(cwd);
+    for (const mode of ["prompt", "tool", "stop"]) {
+      expect(await hook(mode, { cwd, agent_id: "agent-1" }).done).toMatchObject({ code: 0, stdout: "", stderr: "" });
+      expect(await hook(mode, { cwd }, { KNOBS_CHANNEL: "1" }).done).toMatchObject({ code: 0, stdout: "", stderr: "" });
+    }
+    expect(existsSync(join(dir, `${id}.json`))).toBe(true);
+    expect(existsSync(join(dir, "stop.pid"))).toBe(false);
+  });
+
+  test("the plugin's mcp server is pinned to the package's version", () => {
+    const mcp = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/knobs/.mcp.json"), "utf8"));
+    const { version } = JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8"));
+    expect(mcp.mcpServers.knobs.args).toContain(`@vinena/knobs@${version}`);
   });
 });
