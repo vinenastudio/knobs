@@ -225,10 +225,11 @@ function shows(node: HTMLElement): boolean {
 
 /**
  * What in a block does its own on a click, or is no place to add a property:
- * the selector, its file and mark, what the rule sits in, a name, a value, a
- * swatch, a box, a field, and the line that adds a property.
+ * the selector's text (its empty stretch is the header's), its file and mark,
+ * what the rule sits in, a name, a value, a swatch, a box, a field, and the
+ * line that adds a property.
  */
-const OWN_CLICK = ["css-selector", "css-from", "css-context", "css-name", "css-value", "css-swatch", "css-toggle", "css-edit", "css-adding", "css-add", "css-var"];
+const OWN_CLICK = ["css-part", "css-from", "css-context", "css-name", "css-value", "css-swatch", "css-toggle", "css-edit", "css-adding", "css-add", "css-var"];
 
 /** The selection of the tree a node is in: a shadow root's own where it has one, the window's names only its host. */
 function selectionOf(node: HTMLElement): Selection | null {
@@ -321,7 +322,9 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     const world = browserCss(field.place.element);
     // What is typed, and arrow keys, try values on the page while the field is open.
     const trial = cssTrial(field.place, field.property);
-    const auto = autocomplete(input, (inside) => valueSuggestions(field.property, world, inside), "value", (text) => trial.set(text));
+    const auto = autocomplete(input, (inside) => valueSuggestions(field.property, world, inside), "value", (text) => {
+      if (!trial.set(text)) trial.restore();
+    });
     lists = [auto];
     field.value.replaceWith(input);
     let shown = true;
@@ -564,7 +567,10 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
       value,
       (inside) => valueSuggestions(name.value, world, inside),
       "value",
-      (text) => trialFor(name.value.trim())?.set(text),
+      (text) => {
+        const on = trialFor(name.value.trim());
+        if (on && !on.set(text)) on.restore();
+      },
     );
     lists = [names, values];
     row.append(name, el("span", "css-punct", ": "), value, el("span", "css-punct", ";"));

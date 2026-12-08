@@ -7,7 +7,7 @@
 - the suggestions under a css field always show in full, above the field where there is no room under it
 - with the `keep edits after reload` switch on, nothing comes back on its own after a reload: the changes show `5 edits from before reload` with `restore` and `dismiss`. a new edit dismisses them too. the switch is still off at first, and then nothing is saved or offered
 - the changes hide `copy prompt for agent`, `copy diff`, `undo all` and the agents' note while there is no change
-- a click on the empty space of a style block adds a property under the line you clicked, as in the browser's devtools, and in `simple` mode it adds it to that line's own rule. a click anywhere else in the list adds where `+ add property` does
+- a click on the empty space of a style block adds a property under the line you clicked (a click on the header's empty space adds before the first line), as in the browser's devtools, and in `simple` mode it adds it to that line's own rule. a click anywhere else in the list adds where `+ add property` does
 - css suggestions work like Chrome's devtools: the first match is picked and grey text after the caret shows the rest, with default arguments, such as `translate(10px, 10px)` for `tran`, which the page shows at once. → or End takes it, as does `(` after a whole function name, and its arguments come in selected for the arrows to change. the functions and their defaults are devtools' own, per property, and `var(` lists the custom properties
 
 ## 0.7.7

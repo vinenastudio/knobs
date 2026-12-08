@@ -95,7 +95,8 @@ card shows the color, font, contrast and spacing.
 
 click a value to edit it, the checkbox at a line's start turns it off and
 on, and `+ add property` adds one. a click on the empty space of a block, or
-of the list in `simple` mode, adds one too, under the line you clicked.
+of the list in `simple` mode, adds one too, under the line you clicked. a click on the header's empty
+space adds one before the first line.
 as you type a name or a value, a list suggests what the browser takes, as
 Chrome's devtools does: every property it knows and the page's custom
 properties, then for a value its keywords, the functions devtools suggests

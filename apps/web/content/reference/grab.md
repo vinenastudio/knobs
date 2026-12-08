@@ -444,10 +444,10 @@ modes, and each edit goes on the page at once:
   under the list and adds to the element's own style
 - a click on the empty space of a block adds a property too, as devtools
   does: on a line, under that line (and under the lines turned off right
-  after it), the property going in after it; elsewhere in the block, at its
-  end. in `simple` mode a click on a line adds to that line's own rule or
+  after it), the property going in after it; on the header's empty space,
+  before the first line; elsewhere in the block, at its end. in `simple` mode a click on a line adds to that line's own rule or
   style, and elsewhere in the list where `+ add property` adds. a click on a
-  name, a value, a swatch, a checkbox, a `var()` name, a selector, an open
+  name, a value, a swatch, a checkbox, a `var()` name, a selector's text, an open
   field, a selection of text or a line that cannot be edited adds nothing
 - `+ new rule` under the element's rules, in both modes, adds a rule. its
   selector starts as the element's classes (`.cta.cta-lg`), or a short

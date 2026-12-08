@@ -1066,6 +1066,32 @@ describe("editing", () => {
     expect(field(node)).toBe(input);
   });
 
+  test("a value typed that is no css puts the page back as it was, not the last one tried", () => {
+    const node = editing();
+    const input = open(node, "padding");
+    type(input, "5px");
+    input.fire("input");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 5px;");
+    type(input, "nope");
+    input.fire("input");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+  });
+
+  test("a new property's value typed that is no css puts the page back as it was", () => {
+    const node = editing();
+    node.find("css-add")[0]?.fire("click");
+    const [name, value] = node.find("css-edit");
+    if (!name || !value) throw new Error("no fields");
+    type(name, "gap");
+    name.fire("keydown", { key: "Enter" });
+    type(value, "5px");
+    value.fire("input");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px; gap: 5px;");
+    type(value, "nope");
+    value.fire("input");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+  });
+
   test("escape after steps puts the page back as it was, with no edit", () => {
     const node = editing();
     const input = open(node, "padding");
@@ -1263,10 +1289,22 @@ describe("editing", () => {
       expect(log.list()).toEqual([]);
     });
 
-    test("on a name, a value, a box, a swatch, the selector or the line that adds does not add", () => {
+    test("on the selector's empty stretch adds at the top, as the header's empty space does", () => {
       const node = editing();
       const section = block(node);
-      const own = ["css-name", "css-value", "css-toggle", "css-swatch", "css-selector", "css-part", "css-source", "css-add"];
+      const [head] = section.find("css-head");
+      const [selector] = section.find("css-selector");
+      if (!head || !selector) throw new Error("no selector");
+      click(section, selector);
+      const [adding] = node.find("css-adding");
+      const kids = section.childNodes;
+      expect(kids[kids.indexOf(head) + 1]).toBe(adding);
+    });
+
+    test("on a name, a value, a box, a swatch, the selector's text or the line that adds does not add", () => {
+      const node = editing();
+      const section = block(node);
+      const own = ["css-name", "css-value", "css-toggle", "css-swatch", "css-part", "css-source", "css-add"];
       for (const name of own) {
         const [target] = section.find(name);
         if (!target) throw new Error(`no ${name}`);
