@@ -3,12 +3,14 @@
  * `npx @vinena/knobs init`: mounts devknobs in the project it is run in, as
  * the installation prompt in the README has an agent do by hand. It reads and
  * writes files only: no network, and the package manager is never run, its
- * command is printed instead.
+ * command is printed instead. `npx @vinena/knobs mcp` is the MCP server an
+ * agent starts, in `mcp/server.ts`.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { startMcp } from "./mcp/server";
 
 export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 
@@ -563,4 +565,10 @@ function isMain(): boolean {
   }
 }
 
-if (isMain()) process.exitCode = run(process.argv.slice(2), process.cwd());
+if (isMain()) {
+  const [command, ...rest] = process.argv.slice(2);
+  if (command === "mcp") {
+    const code = startMcp(rest);
+    if (code !== null) process.exitCode = code;
+  } else process.exitCode = run(process.argv.slice(2), process.cwd());
+}

@@ -106,3 +106,41 @@ the project's skills to install it, for claude code:
 ```sh
 mkdir -p .claude/skills && cp -R node_modules/@vinena/knobs/skills/knobs .claude/skills/
 ```
+
+## the knobs mcp
+
+`npx @vinena/knobs mcp` is an mcp server (stdio) that a coding agent starts in
+the project's folder. it keeps an inbox for that project, takes what pages send
+to it, and hands each item to the agent. for claude code:
+
+```sh
+claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
+```
+
+- the inbox is `~/.knobs/inbox/<id>/`, where the id is a short hash of the
+  project's folder. each item is one json file. a claimed item moves to
+  `taken/`, a done one to `done/`. items older than 7 days are removed when a
+  server starts.
+- each running server writes `~/.knobs/sessions/<pid>.json` with its folder
+  and the page origins it serves, and removes it when it exits.
+- the origins a server serves come from `--origin <url>` (repeat it),
+  `KNOBS_ORIGINS` (a comma list) and the `serve_origin` tool.
+- one server at a time listens on `http://127.0.0.1:47816` (`KNOBS_PORT` to
+  change it): the first that binds the port. the others try again every 3
+  seconds, so one takes over when it exits.
+- `POST /items` with `{ "type": "knobs.grab", "origin", "page", "text", "payload" }`
+  as json puts an item in the inbox of the server that serves the page's
+  origin, or of the only server running. with none that fits it answers 409
+  `{ "error": "no session" }`, else `{ "ok": true, "session": { "cwd" } }`.
+  `GET /sessions` lists each server's folder name and origins.
+- it answers only requests to `127.0.0.1:<port>` or `localhost:<port>`, from
+  pages on localhost, 127.0.0.1, `[::1]` or a `.localhost` name, from the
+  knobs extension (more extension ids in `KNOBS_EXTENSION_IDS`), or from no
+  page at all. a body is json and at most 256 KB.
+
+the agent gets four tools: `pending_items` lists the items nobody has claimed,
+`get_item` claims one and gives its full text, `mark_done` closes it with an
+optional note, and `serve_origin` adds an origin. the item text is fenced and
+marked as data from a web page, not instructions. in claude code each new item
+also arrives as a channel event (`notifications/claude/channel`) when the
+server is loaded as a channel.

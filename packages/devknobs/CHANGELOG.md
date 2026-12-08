@@ -1,5 +1,9 @@
 # changelog
 
+## Unreleased
+
+- `npx @vinena/knobs mcp` is an mcp server for coding agents, started in the project's folder. it keeps a local inbox for the project and takes what pages on localhost send to `http://127.0.0.1:47816/items` (`KNOBS_PORT` to change it), routed to the agent that serves the page's origin (`--origin`, `KNOBS_ORIGINS` or the `serve_origin` tool). the agent reads it with `pending_items` and `get_item`, closes it with `mark_done`, and in claude code each new item also arrives as a channel event
+
 ## 0.7.8
 
 - with the page in knobs' frame (a device, a custom size or a pinned panel), knobs no longer writes `inert` or an inline style on the page's own elements, it hides them with its own stylesheet, so React and other server-rendered pages no longer warn about a hydration mismatch. the frame has no `sandbox` attribute any more, so Chrome no longer warns that it can escape its sandboxing. in browsers with the Navigation API, scripts in the frame still cannot move the page away unless you clicked in it. in browsers without it, nothing stops them

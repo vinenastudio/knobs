@@ -3,7 +3,7 @@ title: agents
 meta_title: Drive knobs from a coding agent with Playwright or MCP
 description: Let a coding agent drive knobs from a browser tool like Playwright or the Chrome DevTools MCP: set knobs, wait for the page, grab what broke and fix it.
 order: 7
-updated: 2026-11-04
+updated: 2026-12-08
 ---
 
 ## drive the knobs
@@ -52,4 +52,15 @@ the project's skills to install it, for claude code:
 
 ```sh
 mkdir -p .claude/skills && cp -R node_modules/@vinena/knobs/skills/knobs .claude/skills/
+```
+
+## the knobs mcp
+
+`npx @vinena/knobs mcp` is an mcp server a coding agent starts in the
+project's folder. pages on localhost send items to it, and the agent reads
+them with `pending_items` and `get_item` and closes them with `mark_done`. for
+claude code:
+
+```sh
+claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
 ```
