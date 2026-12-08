@@ -2,9 +2,9 @@
  * The changes at the foot of the Elements view: how many edits are in force,
  * each as a `-` line before and a `+` line after under the place it is in,
  * and the ways to hand them on: the prompt for an agent, the diff, and undo
- * all. The diff lines are folded away until the count's button shows them,
+ * all, shown only while there is a change. The diff lines are folded away until the count's button shows them,
  * and the way the user leaves them is kept where `diff` says. While edits
- * saved from before the reload are offered, one line says how many, with
+ * saved from before the reload are offered, with the settings' keep switch on, one line says how many, with
  * `restore` and `dismiss`. Restored html and attribute edits wait there,
  * listed, for a click on their `apply`: they could change what a script of
  * the page does, so only the user makes them again. After a restore that
@@ -144,7 +144,8 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
   const undoAll = button("chip", "undo all");
   const acts = el("div", "changes-acts");
   acts.append(prompt, diff, undoAll);
-  node.append(head, kept, list, acts, el("div", "changes-note", AGENT_NOTE));
+  const note = el("div", "changes-note", AGENT_NOTE);
+  node.append(head, kept, list, acts, note);
   const timers = new Map<HTMLButtonElement, number>();
   const labels = new Map<HTMLButtonElement, string>();
   /** The section went: a copy that answers after that changes nothing. */
@@ -220,6 +221,9 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
     kept.replaceChildren(...said);
     kept.hidden = said.length === 0;
     node.hidden = count === 0 && said.length === 0;
+    // With no change there is nothing to hand on or undo.
+    acts.hidden = count === 0;
+    note.hidden = count === 0;
     fold.textContent = `changes (${count})`;
     fold.setAttribute("aria-expanded", String(open));
     list.hidden = !open;

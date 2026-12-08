@@ -128,8 +128,9 @@ component, as a re-render may undo an edit of the DOM. `<html>`, `<head>`
 and `<body>` and knobs' own nodes and attributes cannot be replaced,
 hidden, deleted or moved.
 
-knobs saves your edits for the page as you make them. after a reload,
-nothing comes back on its own: the changes show `5 edits from before
+the switch `keep edits after reload` in the panel's settings saves your
+edits for the page as you make them. it is off at first, and then a reload
+loses them; off forgets them. after a reload, nothing comes back on its own: the changes show `5 edits from before
 reload` with `restore` and `dismiss`. restore makes them again where the
 page still has them, and says how many could not be restored. dismiss
 forgets them, and so does a new edit, which starts a new saved set. html

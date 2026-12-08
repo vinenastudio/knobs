@@ -263,9 +263,11 @@ describe("the elements view", () => {
     picked = null;
   });
 
-  test("has no switch for the edits after a reload, and offers the saved ones in its changes", () => {
+  test("has no switch for the edits after a reload, it is in the settings, and offers the saved ones in its changes", () => {
     const keep: Keeper = {
       known: () => true,
+      on: () => true,
+      set: () => undefined,
       offered: () => 2,
       restore: () => undefined,
       dismiss: () => undefined,

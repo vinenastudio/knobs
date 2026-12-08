@@ -72,6 +72,19 @@ describe("the changes", () => {
     ]);
   });
 
+  test("show copy prompt, copy diff, undo all and the agents' note only while there is a change", () => {
+    const node = start();
+    const acts = (): FakeNode | undefined => node.find("changes-acts")[0];
+    const note = (): FakeNode | undefined => node.find("changes-note")[0];
+    expect([acts()?.hidden, note()?.hidden]).toEqual([true, true]);
+    edit("color", "blue");
+    expect([acts()?.hidden, note()?.hidden]).toEqual([false, false]);
+    expect(acts()?.all().filter((one) => one.tag === "button").map((one) => one.textContent)).toEqual(["copy prompt for agent", "copy diff", "undo all"]);
+    expect(note()?.textContent).toBe("agents read and apply edits: knobs.edits() / setEdits()");
+    log.undoAll();
+    expect([acts()?.hidden, note()?.hidden]).toEqual([true, true]);
+  });
+
   test("fold the diff away at first, show it on the count's press, and keep the way it is left", () => {
     const kept: boolean[] = [];
     let shown = false;
@@ -165,6 +178,8 @@ function stubKeeper(parts: Partial<Keeper> = {}): { keep: Keeper; tell(): void }
   const listeners = new Set<() => void>();
   const keep: Keeper = {
     known: () => true,
+    on: () => true,
+    set: () => undefined,
     offered: () => 0,
     restore: () => undefined,
     dismiss: () => undefined,
@@ -203,6 +218,9 @@ describe("the edits offered after a reload", () => {
     expect(node.hidden).toBe(false);
     expect(lines(node)).toEqual(["5 edits from before reload restore dismiss"]);
     expect(node.find("changes-restore")[0]?.tag).toBe("button");
+    // No change in force: nothing to hand on or undo yet.
+    expect(node.find("changes-acts")[0]?.hidden).toBe(true);
+    expect(node.find("changes-note")[0]?.hidden).toBe(true);
     offered = 0;
     tell();
     expect(lines(node)).toEqual([]);

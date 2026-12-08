@@ -1,17 +1,19 @@
 /**
- * Edits saved for a reload. The edits in force are always saved for the
- * page, its address without the query, as plain json: each one's kind,
- * target, property and values, no node of the page. Nothing is made again
- * on its own as the page loads: once the store is known, the saved edits are
- * offered, and the changes list asks the user to restore or dismiss them.
- * While the offer stands, nothing new is saved over them, so a second reload
- * offers them again. Restore waits for the page to settle and makes them again
- * in order, each only where the page still has its target and the value
- * before it, through the same log as the panel's, so undo and the changes
- * list take them as any other. An html or attribute edit, which could change
- * what a script of the page does, and all after it wait for the user's click
- * on `apply`, as a page script may have planted them. Dismiss forgets them,
- * and so does a new edit, which starts a new saved set. Forced states are no
+ * Edits saved for a reload. With the settings' keep switch on, the edits in
+ * force are saved for the page, its address without the query, as plain
+ * json: each one's kind, target, property and values, no node of the page.
+ * The switch is off at first, and then nothing is saved or offered. Nothing
+ * is made again on its own as the page loads: once the store is known, the
+ * saved edits are offered, and the changes list asks the user to restore or
+ * dismiss them. While the offer stands, nothing new is saved over them, so a
+ * second reload offers them again. Restore waits for the page to settle and
+ * makes them again in order, each only where the page still has its target
+ * and the value before it, through the same log as the panel's, so undo and
+ * the changes list take them as any other. An html or attribute edit, which
+ * could change what a script of the page does, and all after it wait for the
+ * user's click on `apply`, as a page script may have planted them. Dismiss
+ * forgets them, and so does a new edit, which starts a new saved set. Turning
+ * the switch off forgets them and ends the offer. Forced states are no
  * edits, and are never saved, nor one that could run a script (`risk.ts`).
  * While the page shows in devknobs' frame, for a pinned panel or a device,
  * the edits made in it are the page's, saved while the frame shows the page
@@ -19,16 +21,18 @@
  *
  * Without the extension they are in the page's `localStorage`, one item per
  * page (`EDITS_KEY` and the path), none in fresh mode; the extension keeps
- * them in its own storage through an `EditsStore`. To use it:
+ * them in its own storage through an `EditsStore`. The item is there, with
+ * no edits too, only while the switch is on. To use it:
  *
  *   const keep = startKeep();          // at mount: offers what the page saved
+ *   keep.set(true); keep.on();         // the switch
  *   keep.offered(); keep.restore();    // or keep.dismiss()
  *   stopKeep();                        // at unmount, before the edits are undone
  */
 
 import { realNow } from "../engine/clock";
 import { webStorage } from "../engine/fresh";
-import { newer, stamped } from "../engine/stored";
+import { newer, stamped, versionOf } from "../engine/stored";
 import { itemKeys, readItem, removeItem, sameItem, writeItem } from "../engine/storekeys";
 import { type Edit, type EditKind, type EditLog, type EditPlace, edits } from "./log";
 import { riskyEdit } from "./risk";
@@ -57,8 +61,13 @@ export interface Replayed {
 /** Where the edits of a page are kept in `localStorage`, its path after it. */
 export const EDITS_KEY = "knobs:edits:";
 
-/** The version `EDITS_KEY` keeps. Bump it with a new shape, see stored.ts. */
-export const EDITS_VERSION = 1;
+/**
+ * The version `EDITS_KEY` keeps. Bump it with a new shape, see stored.ts.
+ * Version 2 is written only while the keep switch is on. One of version 1
+ * with edits may be from a build that saved them with the switch off, so it
+ * reads as off and is forgotten; one with none was the switch on.
+ */
+export const EDITS_VERSION = 2;
 
 /** The most edits kept for a page: the first ones, as a later edit goes on from those before. */
 export const MAX_EDITS = 200;
@@ -152,6 +161,12 @@ export function readKept(value: unknown): KeptEdits | null {
     list.push(read);
   }
   return { v: EDITS_VERSION, edits: list };
+}
+
+/** Whether a stored value says the keep switch is on: one `readKept` reads, written at this version, or of an older one with no edits. */
+export function keptOn(value: unknown): boolean {
+  const read = readKept(value);
+  return read !== null && (versionOf(value) === EDITS_VERSION || read.edits.length === 0);
 }
 
 /**
@@ -286,8 +301,12 @@ export interface Replaying extends Replayed {
 export type Replay = (log: EditLog, list: readonly unknown[], hold: boolean, doc: Document) => Replaying;
 
 export interface Keeper {
-  /** Whether what the page saved is known yet: the extension's store tells it a moment after the mount. Until then nothing is saved or offered. */
+  /** Whether what the page saved is known yet: the extension's store tells it a moment after the mount. Until then nothing is saved or offered, and the switch does nothing. */
   known(): boolean;
+  /** Whether the page saves its edits for a reload: the switch, off at first. */
+  on(): boolean;
+  /** Turn the switch on, which saves the edits in force now, or off, which forgets them, ends the offer, and drops those that wait. */
+  set(on: boolean): void;
   /** How many saved edits from before the reload are offered, 0 with no offer. */
   offered(): number;
   /** Make the offered edits again once the page settled, and end the offer. Only for a trusted click on the panel's own button. */
@@ -409,6 +428,9 @@ export function createKeeper(options: KeeperOptions): Keeper {
   const ours = new WeakMap<object, boolean>();
   const listeners = new Set<() => void>();
   let known = false;
+  let on = false;
+  /** Counts the turns of the switch off: a restore that waits sees one, and makes nothing. */
+  let offs = 0;
   /** The saved edits offered after the reload, null with no offer. */
   let offer: SavedEdit[] | null = null;
   /** How many edits the last restore could not make again. */
@@ -461,6 +483,7 @@ export function createKeeper(options: KeeperOptions): Keeper {
   /**
    * Save the edits in force, and after them the restored edits that wait for apply, which are not on the page yet:
    * a reload offers them all again, and restore holds them again. Not while restored edits are being made, or the store is not known, which would lose them.
+   * With the switch off nothing is saved. With it on the item is written with no edits too: it says the switch is on.
    */
   function save(): void {
     if (pending || !known) {
@@ -468,10 +491,22 @@ export function createKeeper(options: KeeperOptions): Keeper {
       return;
     }
     dirty = false;
+    if (!on) return;
     const { kept } = toKept([...keepable(), ...waiting]);
     // What the store holds is in force now: a mount before the panel's unmount offers nothing.
     Reflect.set(view, REPLAYED, true);
-    put(kept.edits.length > 0 ? kept : null);
+    put(kept);
+  }
+
+  /** The switch went off, here or in another tab: the offer ends, and a restore that waits makes nothing. */
+  function off(): void {
+    on = false;
+    offs++;
+    pending = false;
+    dirty = false;
+    offer = null;
+    missed = 0;
+    waiting = [];
   }
 
   /** Make edits again through the log, and count those it could not. */
@@ -495,11 +530,13 @@ export function createKeeper(options: KeeperOptions): Keeper {
 
   async function replay(list: SavedEdit[]): Promise<void> {
     pending = true;
+    const turn = offs;
     try {
       await wait();
       const loaded = await loadReplay();
-      if (stopped) {
-        pending = false;
+      // Stopped, or the switch went off meanwhile, which forgot them.
+      if (stopped || turn !== offs) {
+        if (turn === offs) pending = false;
         return;
       }
       Reflect.set(view, REPLAYED, true);
@@ -507,8 +544,8 @@ export function createKeeper(options: KeeperOptions): Keeper {
       make(loaded, list, true);
     } catch {
       // What makes them again did not load: the page stays as it was written, and the offer stands again.
+      if (stopped || turn !== offs) return;
       pending = false;
-      if (stopped) return;
       if (dirty) save();
       else offer = list;
       tell();
@@ -524,11 +561,19 @@ export function createKeeper(options: KeeperOptions): Keeper {
     }
     if (value === undefined) return;
     const saved = readKept(value)?.edits ?? [];
+    const wasOn = on;
+    on = keptOn(value);
+    // Saved by a build that saved with the switch off: it says nothing of the switch, and is forgotten.
+    if (!on && saved.length > 0) put(null);
     if (!known) {
       known = true;
       // Edits made before the store was known are the page's set now; else what it saved is offered, unless it is in force already.
       if (dirty) save();
-      else if (saved.length > 0 && Reflect.get(view, REPLAYED) !== true) offer = saved;
+      else if (on && saved.length > 0 && Reflect.get(view, REPLAYED) !== true) offer = saved;
+      dirty = false;
+    } else if (!on) {
+      // Turned off in another tab.
+      if (wasOn) off();
     } else if (offer) {
       // Changed in another tab while offered: the offer follows the store.
       offer = saved.length > 0 ? saved : null;
@@ -539,6 +584,8 @@ export function createKeeper(options: KeeperOptions): Keeper {
   const stopStore = store.subscribe(heard);
   const stopLog = log.subscribe(() => {
     sort();
+    // With the switch off nothing is saved, and there is no offer. Before the store is known, `save` marks them for it.
+    if (known && !on) return;
     // The edits restore makes are saved as it ends.
     if (pending) {
       dirty = true;
@@ -556,6 +603,18 @@ export function createKeeper(options: KeeperOptions): Keeper {
 
   return {
     known: () => known,
+    on: () => on,
+    set(next) {
+      if (!known || next === on) return;
+      if (next) {
+        on = true;
+        save();
+      } else {
+        off();
+        put(null);
+      }
+      tell();
+    },
     offered: () => offer?.length ?? 0,
     restore() {
       const list = offer;
@@ -568,7 +627,8 @@ export function createKeeper(options: KeeperOptions): Keeper {
     dismiss() {
       if (!offer) return;
       offer = null;
-      put(null);
+      // The switch stays on: the edits in force now are the saved set, none as a rule.
+      save();
       tell();
     },
     missed: () => missed,
@@ -579,7 +639,7 @@ export function createKeeper(options: KeeperOptions): Keeper {
     },
     waiting: () => waiting,
     applyWaiting() {
-      if (!run || waiting.length === 0 || pending) return;
+      if (!on || !run || waiting.length === 0 || pending) return;
       make(run, waiting, false);
     },
     subscribe(listener) {
@@ -597,7 +657,7 @@ export function createKeeper(options: KeeperOptions): Keeper {
 
 let running: Keeper | null = null;
 
-/** Start saving the page's edits, in `store` or the page's `localStorage`, and offer those it saved, to be made again where `page` says the page shows. */
+/** Start saving the page's edits while the switch is on, in `store` or the page's `localStorage`, and offer those it saved, to be made again where `page` says the page shows. */
 export function startKeep(store: EditsStore = localEditsStore(), page: Pick<KeeperOptions, "frame" | "settled"> = {}): Keeper {
   running?.stop();
   running = createKeeper({ log: edits, store, view: window, ...page });
