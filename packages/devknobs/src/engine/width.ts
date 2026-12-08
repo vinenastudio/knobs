@@ -7,6 +7,7 @@ import { barsOf, layoutOf, viewportOf } from "./browserui";
 import { deviceOf, formId, formOf, hasTouch } from "./devices";
 import { columnEdge, type Docked, dockEdges, dockWidth, onDockWidth } from "./dock";
 import { type Fit, fit, hasStrip, label, origin, snapShift } from "./fit";
+import * as framebust from "./framebust";
 import { carried, fresh, FRESH_ATTRIBUTE, loads, ownReload } from "./fresh";
 import {
   FRAME_ATTRIBUTE,
@@ -76,7 +77,7 @@ import {
   turnDevice as turnIn,
   turning,
 } from "./turnrun";
-import { cover, uncover } from "./underneath";
+import { cover, uncover, underneathCss } from "./underneath";
 import { VIEWPORT_CSS } from "./viewportcss";
 import { visionFilter } from "./vision";
 import { anchorScroll, percent, type Point, stepZoom, wheelZoom, ZOOM_PRESETS } from "./zoom";
@@ -123,26 +124,6 @@ const ZOOM_SETTLE = 200;
 
 /** The pixels a wheel line stands for, where a wheel counts in lines. */
 const WHEEL_LINE = 20;
-
-/**
- * Everything an app on this origin does unframed, pointer lock, presentation
- * and orientation lock included, short of navigating the window above on its
- * own: a frame-busting script would reload the page into its frame forever. A
- * click still can, so `target="_top"` links work.
- */
-const SANDBOX = [
-  "allow-scripts",
-  "allow-same-origin",
-  "allow-forms",
-  "allow-popups",
-  "allow-popups-to-escape-sandbox",
-  "allow-modals",
-  "allow-downloads",
-  "allow-pointer-lock",
-  "allow-presentation",
-  "allow-orientation-lock",
-  "allow-top-navigation-by-user-activation",
-].join(" ");
 
 let host: HTMLElement | null = null;
 /** Stops putting `host` back in the page, and the style that hides the page. */
@@ -450,6 +431,7 @@ function onMessage(event: MessageEvent): void {
   const message = readMessage(event, frameWindow(), window.location.origin);
   if (message?.type === "leave") {
     // As the tab would: the knobs of this origin wait here for the way back.
+    framebust.unguard();
     window.location.assign(message.url);
     return;
   }
@@ -1107,11 +1089,11 @@ function hidePage(): void {
   const body = document.body;
   if (covered || !body) return;
   covered = true;
-  cover(body);
+  cover();
   // Popovers paint in the top layer, over the frame, wherever they sit.
   const style = ensureStyle(NAME);
   style.textContent =
-    `html{overflow:hidden!important}:popover-open:not(${ownSelector()}){display:none!important}`;
+    `html{overflow:hidden!important}${underneathCss()}:popover-open:not(${ownSelector()}){display:none!important}`;
   // A constructed sheet stays with the document, whatever a page does to its head.
   const node = styleNode(style);
   if (node) stopKeepingStyle = keepMounted(node, { home: () => document.head ?? document.documentElement });
@@ -1300,7 +1282,6 @@ function open(veiled: number | null, first: boolean): void {
   if (fresh()) setMark(frame, FRESH_ATTRIBUTE);
   frame.name = FRAME_NAME;
   frame.title = "knobs viewport";
-  frame.setAttribute("sandbox", SANDBOX);
   frameUrl = window.location.href;
   address.follow({ page: frameDocument, locate, refresh: () => browser?.refresh() });
   scroll = { x: window.scrollX, y: window.scrollY };
@@ -1361,6 +1342,8 @@ function open(veiled: number | null, first: boolean): void {
   letterbox.addEventListener("wheel", onWheel, { passive: false });
   root.append(letterbox);
   if (veiled === null) hidePage();
+  // The frame has no sandbox, which a page on this origin could take off anyway.
+  framebust.guard(window);
   window.addEventListener("message", onMessage);
   window.addEventListener("resize", resize);
   window.addEventListener("pagehide", keep);
@@ -1404,6 +1387,7 @@ function release(follow: boolean): string {
   // frame is not followed.
   const moved = address.moved();
   const target = follow && !moved ? carried(locate()) : "";
+  framebust.unguard();
   window.removeEventListener("message", onMessage);
   window.removeEventListener("resize", resize);
   window.removeEventListener("pagehide", keep);
@@ -1424,6 +1408,7 @@ function release(follow: boolean): string {
 /** Take the frame away, and show the window's own page. */
 function teardown(): void {
   if (frame) framed?.(false);
+  framebust.unguard();
   stopKeeping?.();
   stopKeeping = null;
   host?.remove();

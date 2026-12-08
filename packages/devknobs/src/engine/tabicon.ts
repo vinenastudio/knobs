@@ -1,6 +1,7 @@
 import type { DevIconValue } from "../types";
 import { drawDevIcon, type IconSource } from "./devicon";
 import { ATTRIBUTES, removeMark, setMark } from "../mark";
+import { whenIdle } from "./whenidle";
 
 /**
  * The dev ribbon on the page's own icons, so a dev tab tells itself apart
@@ -255,13 +256,10 @@ function renderPng(source: IconSource, size: number): string | null {
 }
 
 let live: TabIcon | null = null;
+let cancelStart: (() => void) | null = null;
 
-export function apply(on: boolean): void {
-  if (!on) {
-    reset();
-    return;
-  }
-  if (live || typeof document === "undefined") return;
+function start(): void {
+  cancelStart = null;
   live = createTabIcon({
     document,
     load: loadImage,
@@ -271,7 +269,19 @@ export function apply(on: boolean): void {
   live.start();
 }
 
+export function apply(on: boolean): void {
+  if (!on) {
+    reset();
+    return;
+  }
+  if (live || cancelStart || typeof document === "undefined") return;
+  // The icon links are the page's, and a framework hydrating the head reads them first.
+  cancelStart = whenIdle(start);
+}
+
 export function reset(): void {
+  cancelStart?.();
+  cancelStart = null;
   live?.stop();
   live = null;
 }

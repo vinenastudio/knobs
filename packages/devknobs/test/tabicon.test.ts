@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { IconSource } from "../src/engine/devicon";
-import { ADDED_ICON, createTabIcon, ORIGINAL_HREF, type TabIcon } from "../src/engine/tabicon";
+import { ADDED_ICON, apply, createTabIcon, ORIGINAL_HREF, reset, type TabIcon } from "../src/engine/tabicon";
 
 /**
  * A head of links that tells its observers what changes, as a page's does:
@@ -436,5 +436,60 @@ describe("the dev ribbon while icons load", () => {
     await settle();
     expect(icon.getAttribute("href")).toBe("/a.png");
     expect(icon.hasAttribute(ORIGINAL_HREF)).toBe(false);
+  });
+});
+
+describe("the dev ribbon as the page loads", () => {
+  afterEach(() => {
+    reset();
+    for (const name of ["window", "document", "Image", "requestIdleCallback", "cancelIdleCallback"]) {
+      Reflect.deleteProperty(globalThis, name);
+    }
+  });
+
+  test("reads no link before the page has loaded and gone idle, so hydration finds the head as sent", () => {
+    const heard = new Map<string, () => void>();
+    const idle: (() => void)[] = [];
+    let reads = 0;
+    const define = (name: string, value: unknown) =>
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+    define("window", {
+      addEventListener: (type: string, listener: () => void) => heard.set(type, listener),
+      removeEventListener: (type: string) => heard.delete(type),
+    });
+    define("document", {
+      readyState: "loading",
+      querySelectorAll: () => {
+        reads++;
+        return [];
+      },
+    });
+    // A picture that never loads: what comes after the read is not this test's.
+    define("Image", class {});
+    define("requestIdleCallback", (run: () => void) => idle.push(run));
+    define("cancelIdleCallback", () => {});
+    apply(true);
+    apply(true);
+    expect(reads).toBe(0);
+    heard.get("load")?.();
+    expect(reads).toBe(0);
+    expect(idle).toHaveLength(1);
+    idle[0]?.();
+    expect(reads).toBe(1);
+  });
+
+  test("never starts once taken off before the page loaded", () => {
+    const heard = new Map<string, () => void>();
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        addEventListener: (type: string, listener: () => void) => heard.set(type, listener),
+        removeEventListener: (type: string) => heard.delete(type),
+      },
+    });
+    Object.defineProperty(globalThis, "document", { configurable: true, value: { readyState: "loading" } });
+    apply(true);
+    reset();
+    expect(heard.has("load")).toBe(false);
   });
 });

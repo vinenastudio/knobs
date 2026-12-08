@@ -580,6 +580,16 @@ function widthStyle(): FakeElement | undefined {
   return head.children.find((element) => element.getAttribute("data-devknobs") === "width");
 }
 
+/** An element's attributes and inline style, as a page that hydrates it would compare them. */
+function snapshot(element: FakeElement): unknown {
+  const style: unknown = Reflect.get(element.style, "values");
+  return {
+    attributes: [...element.attributes],
+    style: style instanceof Map ? [...style] : [],
+    dataset: { ...element.dataset },
+  };
+}
+
 /** A document in the frame, as far as the frame and the patches read one. */
 function fakeDocument(href: string) {
   return {
@@ -790,13 +800,73 @@ describe("the frame over the page", () => {
     expect(widthStyle()).toBeUndefined();
   });
 
-  test("lets the frame lock the pointer, present and lock the orientation", () => {
+  test("gives the frame no sandbox, which a page on this origin could take off anyway", () => {
     apply(VIEWPORT);
-    const sandbox = frameElement().getAttribute("sandbox")?.split(" ");
-    expect(sandbox).toContain("allow-pointer-lock");
-    expect(sandbox).toContain("allow-presentation");
-    expect(sandbox).toContain("allow-orientation-lock");
-    expect(sandbox).not.toContain("allow-top-navigation");
+    expect(frameElement().hasAttribute("sandbox")).toBe(false);
+  });
+
+  test("hides the page by a rule alone, and leaves every page node as it was", () => {
+    const main = new FakeElement("MAIN");
+    main.setAttribute("class", "app");
+    main.style.setProperty("color", "red");
+    const portal = new FakeElement();
+    body.append(main, portal);
+    const before = [main, portal].map(snapshot);
+    apply(VIEWPORT);
+    // What the page adds while covered is hidden by the same rule.
+    const later = new FakeElement();
+    body.append(later);
+    expect([main, portal].map(snapshot)).toEqual(before);
+    expect(snapshot(later)).toEqual(snapshot(new FakeElement()));
+    expect(widthStyle()?.textContent).toContain(
+      "body>:not([data-knobs],[data-devknobs]){content-visibility:hidden!important;pointer-events:none!important;interactivity:inert!important}",
+    );
+    reset();
+    expect(widthStyle()).toBeUndefined();
+    expect([main, portal].map(snapshot)).toEqual(before);
+  });
+
+  test("takes the focus off a page node, and leaves it on the body or on knobs", () => {
+    const blurred: string[] = [];
+    const focus = (element: FakeElement | null) => {
+      if (element) Object.assign(element, { blur: () => blurred.push(element.tagName) });
+      Reflect.set(document, "activeElement", element);
+    };
+    const field = new FakeElement("INPUT");
+    body.append(field);
+    focus(field);
+    apply(VIEWPORT);
+    expect(blurred).toEqual(["INPUT"]);
+    reset();
+    focus(body);
+    apply(VIEWPORT);
+    reset();
+    const panel = new FakeElement("SECTION");
+    panel.setAttribute("data-devknobs", "panel");
+    body.append(panel);
+    focus(panel);
+    apply(VIEWPORT);
+    expect(blurred).toEqual(["INPUT"]);
+  });
+
+  test("keeps the window from a script's move to another document while the frame is up", () => {
+    const navigation = new EventTarget();
+    Reflect.set(window, "navigation", navigation);
+    const bust = () => {
+      const event = Object.assign(new Event("navigate", { cancelable: true }), {
+        navigationType: "push",
+        userInitiated: false,
+        destination: { url: EARLIER, sameDocument: false },
+        downloadRequest: null,
+      });
+      navigation.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(bust()).toBe(false);
+    apply(VIEWPORT);
+    expect(bust()).toBe(true);
+    reset();
+    expect(bust()).toBe(false);
   });
 
   test("comes up for a height alone, that tall, and reads it out", () => {
@@ -2673,7 +2743,7 @@ describe("a panel pinned to its side", () => {
   describe("with no device and no width", () => {
     test("frames the page in the window less the panel's column, edge to edge", () => {
       apply(PLAIN);
-      expect(frameElement().getAttribute("sandbox")).toContain("allow-same-origin");
+      expect(frameElement().hasAttribute("sandbox")).toBe(false);
       expect(Reflect.get(frameElement(), "src")).toBe(PAGE);
       expect(room()).toEqual(["", "240px"]);
       expect(frameWidth()).toBe("1360px");
@@ -2716,13 +2786,39 @@ describe("a panel pinned to its side", () => {
       expect(zoomKey("zoom-in")).toBe(true);
     });
 
+    test("lets the window go where the frame's page leaves for, past the guard", () => {
+      const navigation = new EventTarget();
+      Reflect.set(window, "navigation", navigation);
+      apply(PLAIN);
+      // After the guard's own, so it hears what the guard made of each move.
+      const moves: boolean[] = [];
+      navigation.addEventListener("navigate", (event) => moves.push(event.defaultPrevented));
+      const frameView = attach();
+      Reflect.set(location, "assign", (url: string) => {
+        const event = Object.assign(new Event("navigate", { cancelable: true }), {
+          navigationType: "push",
+          userInitiated: false,
+          destination: { url, sameDocument: false },
+          downloadRequest: null,
+        });
+        navigation.dispatchEvent(event);
+        assigned.push(url);
+      });
+      const url = "https://accounts.example.com/signin";
+      const event = { source: frameView, origin: location.origin, data: { source: "devknobs", type: "leave", url } };
+      for (const listener of [...(heard.get("message") ?? [])]) listener(event);
+      expect(assigned).toEqual([url]);
+      expect(moves).toEqual([false]);
+    });
+
     test("hides the window's own page under it, as any frame does", () => {
       const own = new FakeElement();
       body.append(own);
       apply(PLAIN);
-      expect(own.hasAttribute("inert")).toBe(true);
-      expect(own.style.getPropertyValue("content-visibility")).toBe("hidden");
+      expect(own.hasAttribute("inert")).toBe(false);
+      expect(own.style.getPropertyValue("content-visibility")).toBe("");
       expect(widthStyle()?.textContent).toContain("html{overflow:hidden!important}");
+      expect(widthStyle()?.textContent).toContain("content-visibility:hidden!important");
     });
 
     test("follows the window's size with the same frame, and never loads it again", async () => {
@@ -2908,7 +3004,7 @@ describe("a panel pinned to its side", () => {
       apply({ ...PLAIN, panel: { ...PINNED, side: "left" } });
       expect(room()).toEqual(["240px", ""]);
       expect(frameWidth()).toBe("1360px");
-      expect(own.hasAttribute("inert")).toBe(true);
+      expect(widthStyle()?.textContent).toContain("content-visibility:hidden!important");
       // No column is followed: the frame is up at its size.
       paint();
       expect(reads).toBe(0);

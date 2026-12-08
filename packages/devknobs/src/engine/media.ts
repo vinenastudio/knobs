@@ -496,8 +496,11 @@ function applyColorScheme(): void {
   const root = document.documentElement;
   if (colorScheme === null) colorScheme = root.style.getPropertyValue("color-scheme");
   const value = current.scheme === "system" ? colorScheme : current.scheme;
-  if (value) root.style.setProperty("color-scheme", value);
-  else root.style.removeProperty("color-scheme");
+  // The page's own left as it is, so a page that hydrates `<html>` finds it unchanged.
+  if (root.style.getPropertyValue("color-scheme") !== value) {
+    if (value) root.style.setProperty("color-scheme", value);
+    else root.style.removeProperty("color-scheme");
+  }
   // The page's own, put back or the same as the knob's, stays the page's.
   const own = current.scheme !== "system" && value !== colorScheme;
   markInline(root, "color-scheme", own ? root.style.getPropertyValue("color-scheme") : null);
