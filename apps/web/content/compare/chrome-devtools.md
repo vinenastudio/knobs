@@ -3,7 +3,7 @@ title: knobs vs Chrome DevTools
 meta_title: knobs vs Chrome DevTools device mode and emulation compared
 description: knobs and Chrome DevTools side by side: device mode, rendering emulation, sensors and agent access, from their own docs. Facts only, checked on 2026-11-13.
 order: 5
-updated: 2026-11-13
+updated: 2026-12-08
 terms: chrome devtools device mode, chrome devtools emulation, chrome devtools alternative
 ---
 
@@ -22,7 +22,7 @@ Chrome DevTools is free and part of Chrome, on every desktop system Chrome runs 
 | Price          | free                                                      | free, part of Chrome                                       |
 | License        | MIT                                                       | frontend under BSD-3-Clause                                |
 | Platform       | npm package in any browser; extension for Chrome and Edge | Chrome on desktop                                          |
-| Latest release | 0.7.7, December 7, 2026                                   | ships with Chrome; Stable 158.0.8127.37 on Mac, 2026-11-12 |
+| Latest release | 0.7.8, December 8, 2026                                   | ships with Chrome; Stable 158.0.8127.37 on Mac, 2026-11-12 |
 
 ## Features
 

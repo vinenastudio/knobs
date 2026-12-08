@@ -3,7 +3,7 @@ title: knobs vs Sizzy
 meta_title: knobs vs Sizzy: price, platform and features side by side
 description: knobs and Sizzy side by side: price, platform and each feature, taken from the vendors' own pages. Facts only, checked on 2026-11-13.
 order: 3
-updated: 2026-11-13
+updated: 2026-12-08
 terms: sizzy alternative, sizzy vs, sizzy vs knobs
 ---
 
@@ -21,7 +21,7 @@ Sizzy is a desktop app for macOS (Apple silicon and Intel), Windows and Linux. I
 | -------------- | --------------------------------------------------------- | ------------------------------------------- |
 | Price          | free                                                      | $15 a month, $144 a year, $499 lifetime     |
 | Platform       | npm package in any browser; extension for Chrome and Edge | desktop app: macOS, Windows, Linux          |
-| Latest release | 0.7.7, December 7, 2026                                   | not documented; the homepage names Sizzy 74 |
+| Latest release | 0.7.8, December 8, 2026                                   | not documented; the homepage names Sizzy 74 |
 
 ## Features
 

@@ -3,7 +3,7 @@ title: knobs vs Polypane
 meta_title: knobs vs Polypane: price, platform and features compared
 description: knobs and Polypane side by side: price, platform and each feature, taken from the vendors' own pages. Facts only, checked on 2026-11-13.
 order: 1
-updated: 2026-11-13
+updated: 2026-12-08
 terms: polypane alternative, polypane vs, polypane vs knobs
 ---
 
@@ -21,7 +21,7 @@ Polypane is a desktop app for Windows, macOS and Linux. It has a 14 day free tri
 | -------------- | --------------------------------------------------------- | ---------------------------------- |
 | Price          | free                                                      | 14 day trial, then paid plans      |
 | Platform       | npm package in any browser; extension for Chrome and Edge | desktop app: Windows, macOS, Linux |
-| Latest release | 0.7.7, December 7, 2026                                   | v31.0.0, September 29, 2026        |
+| Latest release | 0.7.8, December 8, 2026                                   | v31.0.0, September 29, 2026        |
 
 ## Features
 

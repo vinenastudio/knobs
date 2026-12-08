@@ -3,7 +3,7 @@ title: knobs vs Responsively App
 meta_title: knobs vs Responsively App: platform and features compared
 description: knobs and Responsively App side by side: price, platform, license and each feature, from their own pages and code. Facts only, checked on 2026-11-13.
 order: 2
-updated: 2026-11-13
+updated: 2026-12-08
 terms: responsively app alternative, responsively app vs, responsively alternative
 ---
 
@@ -22,7 +22,7 @@ Responsively App is a free, open source desktop app for Mac, Windows and Linux, 
 | Price          | free                                                      | free                                                       |
 | License        | MIT                                                       | AGPL-3.0                                                   |
 | Platform       | npm package in any browser; extension for Chrome and Edge | desktop app: Mac, Windows, Linux                           |
-| Latest release | 0.7.7, December 7, 2026                                   | v1.18.0, 2026-02-17; v2.0.0-beta.0 pre-release, 2026-09-20 |
+| Latest release | 0.7.8, December 8, 2026                                   | v1.18.0, 2026-02-17; v2.0.0-beta.0 pre-release, 2026-09-20 |
 
 ## Features
 

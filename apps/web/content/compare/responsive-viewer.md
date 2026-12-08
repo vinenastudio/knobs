@@ -3,7 +3,7 @@ title: knobs vs Responsive Viewer
 meta_title: knobs vs Responsive Viewer: two Chrome extensions compared
 description: knobs and Responsive Viewer side by side: price, platform, license and each feature, from their own pages. Facts only, checked on 2026-11-13.
 order: 4
-updated: 2026-11-13
+updated: 2026-12-08
 terms: responsive viewer alternative, responsive viewer vs, responsive viewer chrome extension
 ---
 
@@ -22,7 +22,7 @@ Responsive Viewer is a Chrome extension, open source under the MIT license. It i
 | Price          | free                                                      | free; Professional plan $4.99 monthly or $3.99 yearly |
 | License        | MIT                                                       | MIT                                                   |
 | Platform       | npm package in any browser; extension for Chrome and Edge | Chrome extension                                      |
-| Latest release | 0.7.7, December 7, 2026                                   | store version 1.1.25, August 12, 2026                 |
+| Latest release | 0.7.8, December 8, 2026                                   | store version 1.1.25, August 12, 2026                 |
 
 ## Features
 
