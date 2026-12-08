@@ -1343,7 +1343,7 @@ function open(veiled: number | null, first: boolean): void {
   root.append(letterbox);
   if (veiled === null) hidePage();
   // The frame has no sandbox, which a page on this origin could take off anyway.
-  framebust.guard(window);
+  framebust.guard(window, frameWindow);
   window.addEventListener("message", onMessage);
   window.addEventListener("resize", resize);
   window.addEventListener("pagehide", keep);

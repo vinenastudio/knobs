@@ -3,13 +3,15 @@ import { navigationOf } from "./reload";
 /**
  * The window above stays put while the frame is up: a frame-busting script in
  * the page in the frame would send it to the page, which in its frame again
- * would send it there forever. A click, a script's move on a click, a reload,
- * a step back and a move inside the document still go. A browser without the navigation api goes
+ * would send it there forever. A click, a script's move on a click in the
+ * frame, a reload, a step back and a move inside the document still go. Only
+ * the frame's own click counts: a click on knobs wakes the window above too,
+ * and a busting page that loads in the frame right after must not ride on it. A browser without the navigation api goes
  * unguarded.
  */
 
 let guarded: EventTarget | null = null;
-let guardedView: Window | null = null;
+let frameView: () => Window | null = () => null;
 
 /** Is `event` a script's move of the window to another document, which no click asked for? */
 export function busts(event: Event): boolean {
@@ -31,9 +33,9 @@ export function busts(event: Event): boolean {
 }
 
 /**
- * Does `view` have a click or a key on it right now? A click in the frame
- * counts for the window above too, so a click handler's `top.location = …`
- * or `window.open(…, "_top")` still goes, as no busting script can.
+ * Does `view` have a click or a key on it right now? A click handler's
+ * `top.location = …` or `window.open(…, "_top")` in the frame still goes, as
+ * no busting script can.
  */
 function activated(view: Window | null): boolean {
   const navigator: unknown = view ? Reflect.get(view, "navigator") : null;
@@ -43,14 +45,14 @@ function activated(view: Window | null): boolean {
 }
 
 function onNavigate(event: Event): void {
-  if (busts(event) && !activated(guardedView)) event.preventDefault();
+  if (busts(event) && !activated(frameView())) event.preventDefault();
 }
 
-/** Keep the window where it is, until `unguard`. */
-export function guard(view: Window): void {
+/** Keep the window where it is, until `unguard`; `frame` gives the window in the frame. */
+export function guard(view: Window, frame: () => Window | null): void {
   if (guarded) return;
   guarded = navigationOf(view);
-  guardedView = guarded ? view : null;
+  frameView = frame;
   guarded?.addEventListener("navigate", onNavigate);
 }
 
@@ -58,5 +60,5 @@ export function guard(view: Window): void {
 export function unguard(): void {
   guarded?.removeEventListener("navigate", onNavigate);
   guarded = null;
-  guardedView = null;
+  frameView = () => null;
 }

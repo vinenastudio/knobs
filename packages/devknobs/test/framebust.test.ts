@@ -43,7 +43,7 @@ describe("guard", () => {
   test("cancels a bust on the window's navigation until unguard", () => {
     const navigation = new EventTarget();
     const view = { navigation } as unknown as Window;
-    guard(view);
+    guard(view, () => null);
     const bust = navigate();
     navigation.dispatchEvent(bust);
     expect(bust.defaultPrevented).toBe(true);
@@ -62,11 +62,11 @@ describe("guard", () => {
     expect(after.defaultPrevented).toBe(false);
   });
 
-  test("lets a script's move through while the window has a click on it", () => {
+  test("lets a script's move through while the frame has a click on it", () => {
     const navigation = new EventTarget();
     const userActivation = { isActive: false };
-    const view = { navigation, navigator: { userActivation } } as unknown as Window;
-    guard(view);
+    const frame = { navigator: { userActivation } } as unknown as Window;
+    guard({ navigation } as unknown as Window, () => frame);
     const bust = navigate();
     navigation.dispatchEvent(bust);
     expect(bust.defaultPrevented).toBe(true);
@@ -76,8 +76,27 @@ describe("guard", () => {
     expect(onClick.defaultPrevented).toBe(false);
   });
 
+  test("blocks a bust while only the window above has a click on it", () => {
+    const navigation = new EventTarget();
+    const top = { navigation, navigator: { userActivation: { isActive: true } } } as unknown as Window;
+    const frame = { navigator: { userActivation: { isActive: false } } } as unknown as Window;
+    guard(top, () => frame);
+    const bust = navigate();
+    navigation.dispatchEvent(bust);
+    expect(bust.defaultPrevented).toBe(true);
+  });
+
+  test("blocks a bust while there is no frame", () => {
+    const navigation = new EventTarget();
+    const top = { navigation, navigator: { userActivation: { isActive: true } } } as unknown as Window;
+    guard(top, () => null);
+    const bust = navigate();
+    navigation.dispatchEvent(bust);
+    expect(bust.defaultPrevented).toBe(true);
+  });
+
   test("does nothing in a browser without the navigation api", () => {
-    expect(() => guard({} as Window)).not.toThrow();
+    expect(() => guard({} as Window, () => null)).not.toThrow();
     expect(() => unguard()).not.toThrow();
   });
 });
