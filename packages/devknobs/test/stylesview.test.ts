@@ -1050,6 +1050,89 @@ describe("editing", () => {
     expect(node.find("css-adding")).toEqual([]);
   });
 
+  test("an arrow key steps the number in a value and tries it on the page before the edit", () => {
+    const node = editing();
+    const input = open(node, "padding");
+    const up = input.fire("keydown", { key: "ArrowUp" });
+    expect(up.prevented).toBe(true);
+    expect(Reflect.get(input, "value")).toBe("5px");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 5px;");
+    input.fire("keydown", { key: "ArrowUp", shiftKey: true });
+    expect(Reflect.get(input, "value")).toBe("15px");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 15px;");
+    input.fire("keydown", { key: "ArrowDown", altKey: true });
+    expect(Reflect.get(input, "value")).toBe("14.9px");
+    expect(log.list()).toEqual([]);
+    expect(field(node)).toBe(input);
+  });
+
+  test("escape after steps puts the page back as it was, with no edit", () => {
+    const node = editing();
+    const input = open(node, "padding");
+    input.fire("keydown", { key: "ArrowUp" });
+    input.fire("keydown", { key: "ArrowUp" });
+    input.fire("keydown", { key: "Escape" });
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+    expect(log.list()).toEqual([]);
+    expect(lines(node)).toEqual([["color: red;", "margin: 0;", "padding: 4px;"]]);
+  });
+
+  test("Enter after steps makes one edit from the value before them, which undo puts back", () => {
+    const node = editing();
+    const input = open(node, "padding");
+    for (let at = 0; at < 3; at++) input.fire("keydown", { key: "ArrowUp" });
+    input.fire("keydown", { key: "Enter" });
+    expect(log.list()).toMatchObject([{ kind: "css-value", property: "padding", before: "4px", after: "7px" }]);
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 7px;");
+    log.undo();
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+    log.redo();
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 7px;");
+  });
+
+  test("steps a new property's value on the page, and escape takes it out again", () => {
+    const node = editing();
+    node.find("css-add")[0]?.fire("click");
+    const [name, value] = node.find("css-edit");
+    if (!name || !value) throw new Error("no fields");
+    type(name, "gap");
+    name.fire("keydown", { key: "Enter" });
+    type(value, "4px");
+    value.fire("keydown", { key: "ArrowUp" });
+    expect(Reflect.get(value, "value")).toBe("5px");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px; gap: 5px;");
+    value.fire("keydown", { key: "Escape" });
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+    expect(log.list()).toEqual([]);
+  });
+
+  test("a new property's stepped value is one edit, which undo takes out", () => {
+    const node = editing();
+    node.find("css-add")[0]?.fire("click");
+    const [name, value] = node.find("css-edit");
+    if (!name || !value) throw new Error("no fields");
+    type(name, "gap");
+    name.fire("keydown", { key: "Enter" });
+    type(value, "4px");
+    value.fire("keydown", { key: "ArrowUp", shiftKey: true });
+    value.fire("keydown", { key: "Enter" });
+    expect(log.list()).toMatchObject([{ kind: "css-add", property: "gap", before: null, after: "14px" }]);
+    log.undo();
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+  });
+
+  test("down on a value with no number is the suggestions' own, and tries nothing on the page", () => {
+    const node = editing();
+    const input = open(node, "color");
+    type(input, "re");
+    const down = input.fire("keydown", { key: "ArrowDown" });
+    // The list took the key, as it opens: this page's window has no css to suggest from.
+    expect(down.prevented).toBe(true);
+    expect(Reflect.get(input, "value")).toBe("re");
+    expect(style.cssText).toBe("color: red; margin: 0; padding: 4px;");
+    expect(field(node)).toBe(input);
+  });
+
   test("escape in the name leaves the block as it was", () => {
     const node = editing();
     node.find("css-add")[0]?.fire("click");

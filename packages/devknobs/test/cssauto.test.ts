@@ -426,4 +426,41 @@ describe("the editor's fields with their suggestions", () => {
     expect(node.find("ac-list")).toEqual([]);
     editor.destroy();
   });
+
+  test("down opens the value's list where it holds no number, and steps the number where it does", () => {
+    const element = {
+      tagName: "DIV",
+      getAttribute: () => null,
+      ownerDocument: { documentElement: {}, styleSheets: [], defaultView: { CSS: { supports }, getComputedStyle: () => computed() } },
+    } as unknown as Element;
+    const node = new FakeNode("div");
+    node.root = true;
+    const style = new Block("") as Block & CSSStyleDeclaration;
+    const editor = createCssEditor({ log, node: node as unknown as HTMLElement, locate: async () => null, settled: () => undefined });
+    node.append(fake(editor.addLine({ style, element })));
+    node.find("css-add")[0]?.fire("click");
+    const [name, value] = node.find("css-edit");
+    if (!name || !value) throw new Error("no fields");
+    name.value = "display";
+    name.fire("keydown", { key: "Enter" });
+    value.value = "fl";
+    value.fire("keydown", { key: "ArrowDown" });
+    expect(node.find("ac-item").map((one) => one.textContent)).toEqual(["flex"]);
+    // With the list open, the arrows are the list's.
+    value.fire("keydown", { key: "ArrowUp" });
+    expect(value.value).toBe("fl");
+    value.fire("keydown", { key: "Escape" });
+    editor.destroy();
+    node.find("css-add")[0]?.fire("click");
+    const [width, size] = node.find("css-edit");
+    if (!width || !size) throw new Error("no fields");
+    width.value = "padding";
+    width.fire("keydown", { key: "Enter" });
+    size.value = "4px";
+    size.fire("keydown", { key: "ArrowDown" });
+    expect(size.value).toBe("3px");
+    expect(node.find("ac-list")).toEqual([]);
+    expect(style.getPropertyValue("padding")).toBe("3px");
+    editor.destroy();
+  });
 });

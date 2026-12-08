@@ -159,6 +159,40 @@ export function cssValue(kind: "css-value" | "css-add", place: CssPlace, propert
   return change;
 }
 
+/** A value tried on the page before it is an edit, and the way back to the one it had. */
+export interface Trial {
+  /** Set the property to `text`, as `setText` does. False where the page did not take it, which leaves what it had. */
+  set(text: string): boolean;
+  /** Put back the value from before the first try, or take the property out where it was not set. */
+  restore(): void;
+}
+
+/**
+ * Try values of a property on the page without an edit, as arrow keys step
+ * a number while its field is open. Nothing goes to the log: the field
+ * restores the block as it closes, and only then makes its one edit, so the
+ * edit's value before is the one the block had before any try.
+ */
+export function cssTrial(place: Pick<CssPlace, "style" | "element">, property: string): Trial {
+  const name = nameOf(property);
+  const { style, element } = place;
+  /** The value before the first try, null where it was not set; undefined until a try. */
+  let before: string | null | undefined;
+  return {
+    set(text) {
+      if (name === "") return false;
+      // Read before the first try: a value the page half took is put back too.
+      if (before === undefined) before = valueIn(style, name);
+      return setText(style, element, name, text);
+    },
+    restore() {
+      if (before === undefined) return;
+      setText(style, element, name, before);
+      before = undefined;
+    },
+  };
+}
+
 /** A declaration an edit turned off, which the view still shows, struck through. */
 export interface Off {
   property: string;

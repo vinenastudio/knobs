@@ -15,13 +15,14 @@
  *   if (editor.busy()) wait(); editor.destroy();
  */
 
-import { type CssPlace, cssOff, cssOn, cssValue, type Off, offIn, sheetIdOf, valueText } from "../edit/css";
+import { type CssPlace, cssOff, cssOn, cssTrial, cssValue, type Off, offIn, sheetIdOf, type Trial, valueText } from "../edit/css";
 import type { Change, EditLog } from "../edit/log";
 import { newRule, ruleOf } from "../edit/rule";
 import { type Locate, recordAt } from "../edit/source";
 import { elementSelector } from "../grab/selector";
 import type { OwnBlock, StyleDeclaration } from "../styles/types";
 import { type Autocomplete, autocomplete, browserCss, nameSuggestions, valueSuggestions } from "./cssauto";
+import { stepDelta, stepNumber } from "./cssstep";
 import { button, el } from "./dom";
 
 /** What the line that adds a property says. */
@@ -152,6 +153,25 @@ export function editField(value: string, label: string): HTMLTextAreaElement {
   return input;
 }
 
+/**
+ * An arrow key on a value's field steps the number at the caret, as the
+ * browsers' tools do, selects it, and tries the value on the page. Says
+ * whether it did: with the list of suggestions open, or no number in the
+ * value, the key is the list's, as down opens it.
+ */
+function stepKey(event: KeyboardEvent, input: HTMLTextAreaElement, list: Autocomplete, trial: () => Trial | null): boolean {
+  const delta = stepDelta(event);
+  if (delta === null || list.open()) return false;
+  const stepped = stepNumber(input.value, input.selectionStart ?? input.value.length, delta);
+  if (!stepped) return false;
+  event.preventDefault();
+  input.value = stepped.text;
+  input.setSelectionRange(stepped.start, stepped.end);
+  fitField(input);
+  trial()?.set(stepped.text);
+  return true;
+}
+
 /** One of the element's classes in a selector, as its window's css writes it. */
 function escaped(element: Element, name: string): string {
   try {
@@ -255,6 +275,8 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     const world = browserCss(field.place.element);
     const auto = autocomplete(input, () => valueSuggestions(field.property, world), "value");
     lists = [auto];
+    // Arrow keys try values on the page while the field is open.
+    const trial = cssTrial(field.place, field.property);
     field.value.replaceWith(input);
     let shown = true;
     const close = (commit: boolean, next?: Field, away = false): void => {
@@ -262,6 +284,8 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
       shown = false;
       auto.close();
       open = null;
+      // The page goes back as it was, for the one edit to start from there.
+      trial.restore();
       // A click elsewhere closed it: the view stays as it is until that click lands.
       if (away) hold();
       const text = input.value;
@@ -289,7 +313,7 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     const self = { close: (commit: boolean) => close(commit) };
     open = self;
     input.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.isComposing || auto.key(event)) return;
+      if (event.isComposing || stepKey(event, input, auto, () => trial) || auto.key(event)) return;
       if (event.key === "Enter") {
         event.preventDefault();
         close(true);
@@ -441,6 +465,17 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     lists = [names, values];
     row.append(name, el("span", "css-punct", ": "), value, el("span", "css-punct", ";"));
     control.replaceWith(row);
+    /** The values arrow keys tried on the page, for the property named when they did. */
+    let trial: { property: string; on: Trial } | null = null;
+    const trialFor = (property: string): Trial | null => {
+      if (property === "") return null;
+      if (trial?.property !== property) {
+        // The name changed since: the property tried before goes back as it was.
+        trial?.on.restore();
+        trial = { property, on: cssTrial(place, property) };
+      }
+      return trial.on;
+    };
     let shown = true;
     const close = (commit: boolean, away = false): void => {
       if (!shown) return;
@@ -448,6 +483,8 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
       names.close();
       values.close();
       open = null;
+      // The page goes back as it was, for the one edit to start from there.
+      trial?.on.restore();
       if (away) hold();
       const property = name.value.trim();
       const tried = commit && property !== "" && value.value.trim() !== "";
@@ -477,7 +514,7 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
       if (name.value.trim() !== "") value.focus({ preventScroll: true });
     });
     value.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.isComposing || values.key(event)) return;
+      if (event.isComposing || stepKey(event, value, values, () => trialFor(name.value.trim())) || values.key(event)) return;
       if (event.key === "Escape") {
         event.preventDefault();
         close(false);
