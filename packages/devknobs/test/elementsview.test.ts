@@ -4,7 +4,7 @@ import type { DomTree, DomTreeContext } from "../src/ui/domtree";
 import { attrEdit, htmlEdit } from "../src/edit/html";
 import { type Change, createEditLog, type EditLog } from "../src/edit/log";
 import type { Keeper } from "../src/edit/keep";
-import { createDollar, createElementsView, DOLLAR, undoKey } from "../src/ui/elementsview";
+import { createDollar, createElementsView, DOLLAR, onScreen, undoKey } from "../src/ui/elementsview";
 import type { StylesPage, StylesView } from "../src/ui/stylesview";
 import type { Tips } from "../src/ui/tooltip";
 import { as as pageNode, elem, page as pageOf } from "./dom-page";
@@ -73,6 +73,43 @@ describe("$0", () => {
   });
 });
 
+describe("an element shown on its page", () => {
+  /** An element at a box on a page 800 by 600, and the scrolls it was asked for. */
+  function at(top: number, bottom: number, left = 0, right = 100) {
+    const scrolls: unknown[] = [];
+    const element = {
+      ownerDocument: { defaultView: { innerHeight: 600, innerWidth: 800 } },
+      getBoundingClientRect: () => ({ top, bottom, left, right }),
+      scrollIntoView: (options: unknown) => scrolls.push(options),
+    } as unknown as Element;
+    return { element, scrolls };
+  }
+
+  test("is scrolled to the least way where it is off the screen, above, below or aside", () => {
+    for (const [top, bottom, left, right] of [
+      [-200, -100, 0, 100],
+      [700, 760, 0, 100],
+      [10, 40, 900, 950],
+    ] as const) {
+      const { element, scrolls } = at(top, bottom, left, right);
+      onScreen(element);
+      expect(scrolls).toEqual([{ block: "nearest", inline: "nearest" }]);
+    }
+  });
+
+  test("is left where it is on the screen, even in part, as a click's pick is", () => {
+    for (const [top, bottom] of [
+      [100, 140],
+      [-50, 20],
+      [580, 900],
+    ] as const) {
+      const { element, scrolls } = at(top, bottom);
+      onScreen(element);
+      expect(scrolls).toEqual([]);
+    }
+  });
+});
+
 describe("the elements view", () => {
   let view: StylesView | null = null;
   let revealed: (Node | null)[];
@@ -83,6 +120,8 @@ describe("the elements view", () => {
   let app: FakeElement & { nodeType: number };
   let paneBody: FakeNode;
   let destroyed: number;
+  /** How often the tree was given the focus. */
+  let treeFocuses = 0;
 
   const page: StylesPage = {
     inspect: (target) => {
@@ -113,6 +152,7 @@ describe("the elements view", () => {
     jest.useFakeTimers();
     revealed = [];
     destroyed = 0;
+    treeFocuses = 0;
     asked = [];
     tree = null;
     FakeObserver.made = [];
@@ -174,6 +214,9 @@ describe("the elements view", () => {
       select: (node) => selects.push(node),
       selected: () => picked,
       escape: () => false,
+      focus: () => {
+        treeFocuses++;
+      },
       destroy: () => {
         destroyed++;
       },
@@ -355,6 +398,22 @@ describe("the elements view", () => {
     view = null;
     expect(destroyed).toBe(1);
     expect(DOLLAR in (app.ownerDocument.defaultView as object)).toBe(false);
+  });
+
+  test("a pick gives the tree the focus, unless a field of the view has it", () => {
+    const node = start();
+    view?.show(as(app));
+    expect(treeFocuses).toBe(0);
+    view?.picked?.();
+    expect(treeFocuses).toBe(1);
+    const field = Object.assign(new FakeNode("input"), { tagName: "INPUT" });
+    node.append(field);
+    Object.assign(node, { getRootNode: () => ({ activeElement: field }) });
+    view?.picked?.();
+    expect(treeFocuses).toBe(1);
+    Object.assign(node, { getRootNode: () => ({ activeElement: node }) });
+    view?.picked?.();
+    expect(treeFocuses).toBe(2);
   });
 
   test("a new element starts the view's body from its top, not the tree over the styles", () => {

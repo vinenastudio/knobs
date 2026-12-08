@@ -24,6 +24,8 @@ let shown: (Element | null)[];
 let refreshes: number;
 let destroyed: number;
 let focuses: number;
+/** The elements shown when the view was told each was picked. */
+let picks: (Element | null)[];
 let handed: StylesContext | null;
 let filterText: string;
 let body: { nodes: unknown[]; append(node: unknown): void };
@@ -112,6 +114,9 @@ const load: LoadStyles = async () => ({
       focus: () => {
         focuses++;
       },
+      picked: () => {
+        picks.push(shown[shown.length - 1] ?? null);
+      },
       destroy: () => {
         destroyed++;
       },
@@ -166,6 +171,7 @@ beforeEach(() => {
   refreshes = 0;
   destroyed = 0;
   focuses = 0;
+  picks = [];
   handed = null;
   filterText = "";
   button = fakeElement("BUTTON", "save");
@@ -195,6 +201,7 @@ describe("inspect going on", () => {
     await settle();
     // The view takes the focus the head's back button was given.
     expect(focuses).toBe(1);
+    expect(picks).toEqual([]);
     expect(open?.id).toBe("styles");
     expect(open?.title).toBe("styles");
     expect(body.nodes).toHaveLength(1);
@@ -234,6 +241,8 @@ describe("a pick", () => {
     expect(opens).toBe(1);
     expect(outlined.every((element) => element === null)).toBe(true);
     expect(inspector?.picked()).toBe("button#save");
+    // Its line in the tree takes the focus, after it is shown, as in the browser's tools.
+    expect(picks).toEqual([button]);
   });
 
   test("made while the view loads is the first thing it shows, though the mode ended with it", async () => {
@@ -242,8 +251,9 @@ describe("a pick", () => {
     await settle();
     expect(open?.id).toBe("styles");
     expect(shown).toEqual([button]);
-    // The picking is over, and the focus stays where the pane put it.
+    // The picking is over: the view does not take the focus for it, the picked line does.
     expect(focuses).toBe(0);
+    expect(picks).toEqual([button]);
   });
 
   test("the view says its element in the pane's head", async () => {

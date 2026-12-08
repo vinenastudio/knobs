@@ -52,6 +52,9 @@ export const TEXT_MAX = 200;
 /** How long the page is left to settle before the lines are built again after a change, in ms. */
 export const SETTLE = 100;
 
+/** What the user does in the tree to move it, after which a line revealed is no longer kept in sight. */
+const USER_EVENTS = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+
 /** The pseudo-elements a line is shown for, in the tree's order: the marker and before ahead of the children, after behind them. */
 export const PSEUDOS = ["::marker", "::before", "::after"] as const;
 
@@ -544,6 +547,8 @@ export interface DomTree {
   selected(): Node | null;
   /** Close a field open in the tree, without its edit. Says whether one was open. */
   escape(): boolean;
+  /** Take the focus, without a scroll, so the arrows walk the tree from the line selected. */
+  focus(): void;
   destroy(): void;
 }
 
@@ -592,7 +597,21 @@ export function createDomTree(context: DomTreeContext, model: TreeModel = create
   let timer = 0;
   let frame = 0;
   let gone = false;
+  /**
+   * Whether the line revealed is still kept in sight. The tree is measured
+   * when the node is revealed, but the view around it is laid out after: the
+   * styles under the tree draw and take its height, the pane slides in and
+   * the lines wrap again. Each time the tree's box or its lines change size
+   * the line is brought into sight again, until the user moves the tree.
+   */
+  let keeping = false;
   const observer = typeof MutationObserver === "undefined" ? null : new MutationObserver(onRecords);
+  const sizes =
+    typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(() => {
+          if (keeping) bringIntoView(true);
+        });
 
   function drop(target: Node): void {
     built.delete(target);
@@ -821,6 +840,7 @@ export function createDomTree(context: DomTreeContext, model: TreeModel = create
 
   /** A line chosen by a click or a key: it is selected in place, and the view is told. */
   function choose(row: Row): void {
+    keeping = false;
     const target = row.kind === "close" ? { node: row.node, pseudo: null } : { node: row.node, pseudo: row.pseudo };
     setSelection(target);
     activate();
@@ -964,6 +984,14 @@ export function createDomTree(context: DomTreeContext, model: TreeModel = create
     if (hasClasses(event.target)) event.target.classList.remove("dom-flash");
   }
 
+  /** The user scrolls, clicks or presses in the tree: where it shows is theirs from now on. */
+  function onUser(): void {
+    keeping = false;
+  }
+
+  sizes?.observe(node);
+  sizes?.observe(list);
+  for (const type of USER_EVENTS) node.addEventListener(type, onUser, { passive: true });
   list.addEventListener("keydown", onKeydown);
   list.addEventListener("pointerleave", onLeave);
   list.addEventListener("animationend", onLit);
@@ -1020,6 +1048,7 @@ export function createDomTree(context: DomTreeContext, model: TreeModel = create
 
   function reveal(target: Node | null, pseudo: string | null = null): void {
     editor?.close(true);
+    keeping = target !== null;
     if (!target) {
       observer?.disconnect();
       clearTimeout(timer);
@@ -1078,14 +1107,18 @@ export function createDomTree(context: DomTreeContext, model: TreeModel = create
     },
     selected: () => selection?.node ?? null,
     escape: () => editor?.close(false) ?? false,
+    focus: () => list.focus({ preventScroll: true }),
     destroy(): void {
       endDrag(false);
       editor?.destroy();
       gone = true;
+      keeping = false;
       observer?.disconnect();
+      sizes?.disconnect();
       clearTimeout(timer);
       timer = 0;
       cancelFrame();
+      for (const type of USER_EVENTS) node.removeEventListener(type, onUser);
       list.removeEventListener("keydown", onKeydown);
       list.removeEventListener("pointerleave", onLeave);
       list.removeEventListener("animationend", onLit);
