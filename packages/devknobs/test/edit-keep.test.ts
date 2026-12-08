@@ -421,8 +421,8 @@ describe("the keeper", () => {
     const log = createEditLog();
     const keep = createKeeper({ log, store, view: VIEW, replay: async () => replayEdits, settled: async () => undefined });
     keep.restore();
-    await flush();
-    await flush();
+    // The replay runs a few turns later, more on a slow machine: wait for it, not for a set count of turns.
+    for (let turn = 0; turn < 100 && keep.waiting().length === 0; turn++) await flush();
     expect(keep.waiting().map((one) => one.after)).toEqual(["planted"]);
     for (const value of ["1px", "2px", "3px"]) {
       log.record({ ...change(""), edit: { kind: "css-value", target: { selector: "h1" }, property: "padding", before: "0px", after: value } });
