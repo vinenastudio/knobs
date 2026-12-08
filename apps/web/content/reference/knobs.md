@@ -78,15 +78,18 @@ for frames:
   the ratio, `iPhone 16 Pro · 402 × 874 · 3x`, and its zoom control the
   scale: `fit 89%`, or the zoom picked.
 
-the frame is sandboxed without `allow-top-navigation`, so a frame-busting
-script cannot reload the window into its frame forever. a click still can, so
-`target="_top"` links work. chrome logs one warning that a frame with scripts
-and same-origin access could lift its own sandbox.
+while the frame is up, the window turns down a script's move to another page,
+so a frame-busting script cannot reload the window into its frame forever. a
+click, a reload and a step back still go, so `target="_top"` links work, and a
+click can still move the window by script (`top.location.href = url` in a click
+handler). a browser without the navigation api does not hold the window back.
 
 the address bar and the tab title follow the frame, so a reload lands where the
 frame was. a page that refuses to be framed (`x-frame-options`,
 `frame-ancestors`) gets a notice with a button that closes the frame. the page
-underneath is `inert` and `content-visibility: hidden` until the frame goes,
+underneath is hidden by a stylesheet rule (`content-visibility: hidden`, no
+pointer events, `interactivity: inert`) until the frame goes, with no attribute
+or style put on its nodes, so a page that hydrates finds them as sent,
 and its scroll position comes back after. meanwhile its modal dialogs open as
 plain ones and its popovers stay hidden, as both would paint over the frame.
 

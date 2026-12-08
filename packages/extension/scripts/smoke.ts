@@ -1400,7 +1400,12 @@ async function workerFrames() {
         return {
           hidden: [...document.body.children]
             .filter((node) => !node.hasAttribute('data-devknobs'))
-            .every((node) => node.hasAttribute('inert')),
+            .every(
+              (node) =>
+                !node.hasAttribute('inert') &&
+                (node as HTMLElement).style.getPropertyValue('content-visibility') === '' &&
+                getComputedStyle(node).getPropertyValue('content-visibility') === 'hidden',
+            ),
           mock: root?.querySelector('.drawing svg, .drawing img') != null,
         };
       });
