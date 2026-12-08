@@ -140,10 +140,11 @@ hidden, deleted or moved.
 the switch `keep edits after reload` in the panel's settings saves your
 edits for the page as you make them. it is off at first, and then a reload
 loses them; off forgets them. after a reload, nothing comes back on its own: the changes show `5 edits from before
-reload` with `restore` and `dismiss`, and under it each edit as
-`<p> "Reading at any size…" color: (was #8a8a8a) → red`, the first 3 until
+reload` with `restore` and `dismiss`, and under it the edits as a diff:
+the element, `<p> "Reading at any size…"` and its selector, then
+`- color: #8a8a8a;` and `+ color: red;`, the first 3 edits until
 `and N more` shows them all; an element the page no longer has shows its
-selector and `(not on page)`. restore makes them again where the
+selector, its file and line where known, and `(not on page)`. restore makes them again where the
 page still has them, and says how many could not be restored. dismiss
 forgets them, and so does a new edit, which starts a new saved set. html
 and attribute edits wait after restore until you click `apply`, as a page

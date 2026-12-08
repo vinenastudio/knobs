@@ -3,7 +3,7 @@ import { cssValue } from "../src/edit/css";
 import { createEditLog, type EditLog } from "../src/edit/log";
 import { diffText, promptText } from "../src/edit/text";
 import type { Keeper } from "../src/edit/keep";
-import { COPIED, createChanges, type Changes, elementLabel, missedLine, NOT_COPIED, offerChange, offerLine, shortSelector, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
+import { COPIED, createChanges, type Changes, elementLabel, missedLine, NOT_COPIED, offerDiff, offerLine, shortSelector, undoHint, WAIT_MAX, WAIT_NOTE, waitLine, waitValue } from "../src/ui/changes";
 import { Block, fakeCss } from "./edit-block";
 import { FakeNode, fake } from "./styles-dom";
 
@@ -109,6 +109,52 @@ describe("the changes", () => {
     expect(again.find("changes-list")[0]?.hidden).toBe(false);
     again.find("changes-toggle")[0]?.fire("click");
     expect([again.find("changes-list")[0]?.hidden, kept]).toEqual([true, [true, false]]);
+  });
+
+  test("leave no empty list at 0 changes, with the diff left shown", () => {
+    changes = createChanges(log, () => true, true, null, { get: () => true, set: () => undefined });
+    const node = fake(changes.node);
+    edit("color", "blue");
+    expect(node.find("changes-list")[0]?.hidden).toBe(false);
+    log.undo();
+    expect(node.find("changes-list")[0]?.hidden).toBe(true);
+  });
+
+  test("a focused button that hides gives the focus away, so Z and ⇧Z still reach the view", () => {
+    let away = 0;
+    changes = createChanges(log, () => true, true, null, null, () => void away++);
+    const node = fake(changes.node);
+    const root = Object.assign(new FakeNode("body"), { activeElement: null as FakeNode | null });
+    root.append(node);
+    edit("color", "blue");
+    root.activeElement = node.find("changes-toggle")[0] ?? null;
+    log.undo();
+    expect(away).toBe(1);
+    edit("color", "blue");
+    root.activeElement = control(node, "undo all");
+    control(node, "undo all").fire("click");
+    expect(away).toBe(2);
+    // Focus elsewhere, or a button that stays: nothing moves.
+    edit("color", "blue");
+    edit("margin", "4px");
+    root.activeElement = node.find("changes-toggle")[0] ?? null;
+    log.undo();
+    root.activeElement = null;
+    log.undo();
+    expect(away).toBe(2);
+  });
+
+  test("a focused button that hides gives the focus to restore while an offer shows", () => {
+    let away = 0;
+    const { keep } = stubKeeper({ offered: () => 2 });
+    changes = createChanges(log, () => true, true, keep, null, () => void away++);
+    const node = fake(changes.node);
+    const root = Object.assign(new FakeNode("body"), { activeElement: null as FakeNode | null });
+    root.append(node);
+    edit("color", "blue");
+    root.activeElement = node.find("changes-toggle")[0] ?? null;
+    log.undo();
+    expect([control(node, "restore").focused, away]).toEqual([true, 0]);
   });
 
   test("with no place to keep it, fold the diff at first all the same", () => {
@@ -220,9 +266,16 @@ describe("the edits offered after a reload", () => {
     expect(node.hidden).toBe(false);
     expect(lines(node)).toEqual(["5 edits from before reload restore dismiss"]);
     expect(node.find("changes-restore")[0]?.tag).toBe("button");
-    // No change in force: nothing to hand on or undo yet.
+    // No change in force: nothing to count, hand on or undo yet.
+    expect(node.find("changes-head")[0]?.hidden).toBe(true);
     expect(node.find("changes-acts")[0]?.hidden).toBe(true);
     expect(node.find("changes-note")[0]?.hidden).toBe(true);
+    // The count shows from the first change on, under the line.
+    edit("color", "blue");
+    expect([node.find("changes-head")[0]?.hidden, node.find("changes-head")[0]?.textContent]).toEqual([false, "changes (1) · undo Z, redo ⇧Z"]);
+    expect(lines(node)).toEqual(["5 edits from before reload restore dismiss"]);
+    log.undoAll();
+    expect(node.find("changes-head")[0]?.hidden).toBe(true);
     offered = 0;
     tell();
     expect(lines(node)).toEqual([]);
@@ -269,40 +322,41 @@ describe("the edits offered after a reload", () => {
     expect(elementLabel(tagged("SCRIPT", ["x()"]))).toBe("<script>");
   });
 
-  test("move rows keep the end of the place they name", () => {
-    const parent = "body > main > section:nth-child(2) > div.card > ul.list";
-    const said = offerChange({ kind: "move", target: { selector: "li" }, property: "move", before: null, after: null, from: { parent: "main", next: null }, to: { parent, next: null } });
-    expect(said).toBe("move it into …ction:nth-child(2) > div.card > ul.list, at its end");
+  test("cut a long selector at its start, as its end names the element", () => {
+    expect(shortSelector("body > main > section:nth-child(2) > div.card > ul.list")).toBe("…ction:nth-child(2) > div.card > ul.list");
+    expect(shortSelector("main > p")).toBe("main > p");
   });
 
-  test("refresh redraws the rows against the page shown now, only while an offer shows", () => {
+  test("refresh redraws the list against the page shown now, only while an offer shows", () => {
     const offered = [color("p.lead", "blue", "red")];
     let doc = page({});
     let asked = 0;
     const { keep } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered, page: () => (asked++, doc) });
     changes = createChanges(log, () => true, true, keep);
     const node = fake(changes.node);
-    expect(rows(node)).toEqual(["p.lead (not on page) color: (was blue) → red"]);
+    expect(rows(node)).toEqual(["p.lead (not on page)", "- color: blue;", "+ color: red;"]);
     doc = page({ "p.lead": tagged("P", ["Hello"]) });
     changes.refresh();
-    expect(rows(node)).toEqual(['<p> "Hello" color: (was blue) → red']);
+    expect(rows(node)).toEqual(['<p> "Hello" p.lead', "- color: blue;", "+ color: red;"]);
     offered.length = 0;
     const before = asked;
     changes.refresh();
     expect(asked).toBe(before);
   });
 
-  /** The rows of the offered edits, as their words. */
+  /** The lines of the offered edits, heads and diff lines in order, as their words. */
   function rows(node: FakeNode): string[] {
-    return node.find("changes-offered-row").map((one) => one.textContent);
+    const list = node.find("changes-offered")[0];
+    return (list?.children ?? []).flatMap((one) => (typeof one === "string" ? [] : [one.textContent]));
   }
 
   const color = (selector: string, before: string | null, after: string | null) => ({ kind: "css-value" as const, target: { selector }, property: "color", before, after });
 
-  test("list under the line each edit restore makes: the element on the page, or its selector not on it, and the change", () => {
+  test("list under the line each edit restore makes as a diff: a head for each element, a - line before, a + line after", () => {
     const offered = [
       color("p.lead", "#8a8a8a", "red"),
-      { kind: "attr" as const, target: { selector: "h1" }, property: "title", before: null, after: "Hi" },
+      { kind: "css-value" as const, target: { selector: "p.lead" }, property: "padding", before: null, after: "4px" },
+      { kind: "attr" as const, target: { selector: "h1", source: "src/app.tsx:12" }, property: "title", before: null, after: "Hi" },
       color("body > main > section:nth-child(2) > div.card > span.price", "blue", null),
     ];
     const doc = page({
@@ -312,30 +366,63 @@ describe("the edits offered after a reload", () => {
     const { keep } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered, page: () => doc });
     changes = createChanges(log, () => true, true, keep);
     const node = fake(changes.node);
-    expect(lines(node)).toEqual(["3 edits from before reload restore dismiss"]);
-    expect(rows(node)).toEqual([
-      '<p> "Reading at any size, on any s…" color: (was #8a8a8a) → red',
-      '<h1> attribute title: (was not set) → "Hi"',
-      "…on:nth-child(2) > div.card > span.price (not on page) color: (was blue) → removed",
-    ]);
+    expect(lines(node)).toEqual(["4 edits from before reload restore dismiss"]);
+    // The first three edits: two of p.lead under one head, a property not set before with no `-` line.
+    expect(rows(node)).toEqual(['<p> "Reading at any size, on any s…" p.lead', "- color: #8a8a8a;", "+ color: red;", "+ padding: 4px;", "<h1> src/app.tsx:12", '+ title: "Hi"']);
+    const list = node.find("changes-offered")[0];
+    expect(list?.find("diff-place").map((one) => one.textContent)).toEqual(['<p> "Reading at any size, on any s…" p.lead', "<h1> src/app.tsx:12"]);
+    expect(list?.find("diff-del").map((one) => one.textContent)).toEqual(["- color: #8a8a8a;"]);
+    expect(list?.find("diff-add").map((one) => one.textContent)).toEqual(["+ color: red;", "+ padding: 4px;", '+ title: "Hi"']);
+    control(node, "and 1 more").fire("click");
+    // A removed property has only its `-` line; an element the page does not have is named by its selector.
+    expect(rows(node).slice(6)).toEqual(["…on:nth-child(2) > div.card > span.price (not on page)", "- color: blue;"]);
     // Not on page is said in words, not only in a color.
     expect(node.find("changes-offered-gone").map((one) => one.textContent)).toEqual(["(not on page)"]);
-    // Three or fewer: no button for more.
-    expect(node.find("changes-offered-more")).toEqual([]);
   });
 
-  test("say the other kinds in a few words, page text as data", () => {
-    expect(offerChange({ kind: "html", target: { selector: "p" }, property: "html", before: "<p>a</p>", after: `<p>${"x".repeat(60)}</p>` })).toBe(
-      `html: (was <p>a</p>) → <p>${"x".repeat(36)}…`,
-    );
-    expect(offerChange({ kind: "text", target: { selector: "p" }, property: "text", before: "a\nb", after: "c" })).toBe('text: (was "a\\nb") → "c"');
-    expect(offerChange({ kind: "hide", target: { selector: "p" }, property: "hidden", before: null, after: "hidden" })).toBe("hide it");
-    expect(offerChange({ kind: "delete", target: { selector: "p" }, property: "delete", before: "<p>a</p>", after: null })).toBe("delete: <p>a</p>");
+  test("group the edits by element, not by run, the head with the last source known", () => {
+    const offered = [
+      color("p.a", "blue", "red"),
+      color("p.b", "blue", "green"),
+      { kind: "css-value" as const, target: { selector: "p.a", source: "src/app.tsx:12" }, property: "margin", before: "0", after: "4px" },
+    ];
+    const { keep } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered });
+    changes = createChanges(log, () => true, true, keep);
+    const node = fake(changes.node);
+    expect(rows(node)).toEqual([
+      "p.a · src/app.tsx:12 (not on page)",
+      "- color: blue;",
+      "+ color: red;",
+      "- margin: 0;",
+      "+ margin: 4px;",
+      "p.b (not on page)",
+      "- color: blue;",
+      "+ color: green;",
+    ]);
+  });
+
+  test("keep a long move's places whole, so its two lines differ at their ends", () => {
+    const before = 'before <li class="item item--active rounded-md px-4 py-2"> in <ul class="nav-list primary">';
+    const after = 'before <li class="item item--active rounded-md px-4 py-2"> in <ul class="nav-list secondary">';
+    const said = offerDiff({ kind: "move", target: { selector: "li" }, property: "node", before, after, from: { parent: "ul.primary", next: null }, to: { parent: "ul.secondary", next: null } });
+    expect(said).toEqual([`- ${before}`, `+ ${after}`]);
+    expect(said[0]?.endsWith('in <ul class="nav-list primary">')).toBe(true);
+    expect(said[0]?.slice(2)).not.toBe(said[1]?.slice(2));
+  });
+
+  test("say the other kinds as the changes diff does, values cut, page text as data", () => {
+    expect(offerDiff({ kind: "html", target: { selector: "p" }, property: "html", before: "<p>a</p>", after: `<p>${"x".repeat(60)}</p>` })).toEqual([
+      "- <p>a</p>",
+      `+ <p>${"x".repeat(36)}…`,
+    ]);
+    expect(offerDiff({ kind: "text", target: { selector: "p" }, property: "text", before: "a\nb", after: "c" })).toEqual(['- text: "a\\nb"', '+ text: "c"']);
+    expect(offerDiff({ kind: "attr", target: { selector: "p" }, property: "title", before: "Hi", after: null })).toEqual(['- title: "Hi"']);
+    expect(offerDiff({ kind: "hide", target: { selector: "p" }, property: "hidden", before: null, after: "hidden" })).toEqual(["+ hidden"]);
+    expect(offerDiff({ kind: "delete", target: { selector: "p" }, property: "delete", before: "<p>a</p>", after: null })).toEqual(["- <p>a</p>"]);
     expect(
-      offerChange({ kind: "move", target: { selector: "p" }, property: "move", before: "main > p", after: "aside > p", from: { parent: "main", next: null }, to: { parent: "aside", next: null } }),
-    ).toBe("move it into aside, at its end");
-    expect(offerChange({ kind: "css-rule", target: { selector: "a" }, property: "rule", before: null, after: ".cta:hover" })).toBe("new rule .cta:hover { }");
-    expect(shortSelector("main > p")).toBe("main > p");
+      offerDiff({ kind: "move", target: { selector: "p" }, property: "node", before: "main > p", after: "aside > p", from: { parent: "main", next: null }, to: { parent: "aside", next: null } }),
+    ).toEqual(["- main > p", "+ aside > p"]);
+    expect(offerDiff({ kind: "css-rule", target: { selector: "a" }, property: "rule", before: null, after: ".cta:hover" })).toEqual(["+ .cta:hover { }"]);
   });
 
   test("show the first three, and an `and N more` button that shows them all and fewer again", () => {
@@ -343,16 +430,17 @@ describe("the edits offered after a reload", () => {
     const { keep, tell } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered });
     changes = createChanges(log, () => true, true, keep);
     const node = fake(changes.node);
-    expect(rows(node)).toHaveLength(3);
+    // Counted by edits, as the line over them counts: three heads, each with its two lines.
+    expect(rows(node)).toHaveLength(9);
     const more = node.find("changes-offered-more")[0];
     if (!more) throw new Error("no more");
     expect([more.tag, more.textContent, more.getAttribute("aria-expanded")]).toEqual(["button", "and 2 more", "false"]);
     expect(more.getAttribute("aria-controls")).toBe(Reflect.get(node.find("changes-offered")[0] ?? {}, "id"));
     more.fire("click");
-    expect(rows(node)).toEqual(["a", "b", "c", "d", "e"].map((one) => `${one} (not on page) color: (was blue) → ${one}`));
+    expect(rows(node)).toEqual(["a", "b", "c", "d", "e"].flatMap((one) => [`${one} (not on page)`, "- color: blue;", `+ color: ${one};`]));
     expect([more.textContent, more.getAttribute("aria-expanded"), more.focused]).toEqual(["show fewer", "true", true]);
     more.fire("click");
-    expect(rows(node)).toHaveLength(3);
+    expect(rows(node)).toHaveLength(9);
     expect([more.textContent, more.getAttribute("aria-expanded")]).toEqual(["and 2 more", "false"]);
     // Restore and dismiss sit where they were.
     expect(lines(node)).toEqual(["5 edits from before reload restore dismiss"]);

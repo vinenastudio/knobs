@@ -509,11 +509,19 @@ hold the page's text, attribute values and element markup as edited (up to
 64K characters each). a reload makes none of them again on its own. once
 the panel knows what the page saved, the changes show one line, `5 edits
 from before reload` (`1 edit from before reload` for one), with `restore`
-and `dismiss`. under it, one row per saved edit says what restore would
-make: the element as found on the page now (its tag and the start of its
-text), or its selector and `(not on page)` where it is not found, then the
-property with its value before and after; the first 3 show, and a button,
-`and N more`, shows the rest and `show fewer` hides them again. only your own click on them does anything. until you pick
+and `dismiss`. `changes (N)` and the buttons stay hidden until the first
+change. under the line, the saved edits show as a diff of what restore would
+make, in the changes diff's colors: a head for each element, in the order
+its edits first show, the element as found on the page now (its tag and the
+start of its text) with its selector, or its file and line where grab found
+them, or its selector, its file and line where known, and `(not on page)`
+where it is not found (`main > p · src/app.tsx:12 (not on page)`); then for
+each edit on it a `-` line with the value before (`- color: #8a8a8a;`) and a
+`+` line with the value after (`+ color: red;`), with no `-` line for a
+property not set before and no `+` line for one removed. the other kinds
+read as in the changes diff; a move's places show whole. the first 3 edits
+show, and a button, `and N more`, shows the rest and
+`show fewer` hides them again. only your own click on them does anything. until you pick
 one, the saved edits stay as they are, so a second reload offers them
 again.
 
