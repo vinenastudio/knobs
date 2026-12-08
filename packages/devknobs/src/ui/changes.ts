@@ -5,7 +5,7 @@
  * all, shown only while there is a change. The diff lines are folded away until the count's button shows them,
  * and the way the user leaves them is kept where `diff` says. While edits
  * saved from before the reload are offered, with the settings' keep switch on, one line says how many, with
- * `restore` and `dismiss`, and under it what each changes on which element,
+ * `restore` and `dismiss`, and under it each as the diff says it under the element it is on,
  * the first few until `and N more` shows them all. Restored html and attribute edits wait there,
  * listed, for a click on their `apply`: they could change what a script of
  * the page does, so only the user makes them again. After a restore that
@@ -46,10 +46,10 @@ export function offerLine(count: number): string {
 /** How many of the offered edits the list under the offer shows before its `and N more`. */
 export const OFFER_FIRST = 3;
 
-/** What the row of an offered edit whose element the page does not have says after its selector. */
+/** What the head of an offered edit whose element the page does not have says after its selector. */
 export const NOT_ON_PAGE = "(not on page)";
 
-/** The most characters an element's text shows in its label, a value in an offered edit's row, and a selector, each cut. */
+/** The most characters an element's text shows in its label, a value in an offered edit's lines, and a selector, each cut. */
 export const LABEL_TEXT_MAX = 30;
 export const OFFER_VALUE_MAX = 40;
 export const SELECTOR_MAX = 40;
@@ -69,42 +69,32 @@ export function shortSelector(selector: string): string {
   return data(chars.length > SELECTOR_MAX ? `…${chars.slice(1 - SELECTOR_MAX).join("")}` : selector);
 }
 
-/** What an offered edit changes, in a few words: `color: (was #8a8a8a) → red`, `attribute title: (was not set) → "Hi"`. */
-export function offerChange(edit: SavedEdit): string {
-  const { before, after } = edit;
-  const value = (text: string | null, absent: string): string => (text === null ? absent : data(cut(text, OFFER_VALUE_MAX)));
-  const inQuotes = (text: string | null, absent: string): string => (text === null ? absent : quoted(cut(text, OFFER_VALUE_MAX)));
-  switch (edit.kind) {
-    case "attr":
-      return `attribute ${data(edit.property)}: (was ${inQuotes(before, "not set")}) → ${inQuotes(after, "removed")}`;
-    case "text":
-      return `${data(edit.property)}: (was ${inQuotes(before, "none")}) → ${inQuotes(after, "removed")}`;
-    case "html":
-      return `html: (was ${value(before, "none")}) → ${value(after, "removed")}`;
-    case "hide":
-      return after === null ? "show it again" : "hide it";
-    case "delete":
-      return `delete: ${value(before, "the element")}`;
-    case "move": {
-      const to = edit.to;
-      if (!to) return "move it";
-      return `move it into ${shortSelector(to.parent)}, ${to.next === null ? "at its end" : `before ${shortSelector(to.next)}`}`;
-    }
-    case "css-rule":
-      return before === null ? `new rule ${value(after, "")} { }` : `rule: (was ${value(before, "")}) → ${value(after, "removed")}`;
-    default:
-      return `${data(edit.property)}: (was ${value(before, "not set")}) → ${value(after, "removed")}`;
-  }
+/** What an offered edit changes, as the diff says it: `- color: #8a8a8a;` and `+ color: red;`, each value cut. */
+export function offerDiff(edit: SavedEdit): string[] {
+  const value = (text: string | null): string | null => (text === null ? null : cut(text, OFFER_VALUE_MAX));
+  return diffLines({ kind: edit.kind, property: edit.property, before: value(edit.before), after: value(edit.after) });
 }
 
-/** One offered edit as a row: the element on the page now, or its selector and that the page does not have it, and what it changes. */
-function offerRow(edit: SavedEdit, doc: Document | null): HTMLElement {
+/** The head of an element's offered edits: the element on the page now and where it is written, or its selector and that the page does not have it. */
+function offerPlace(edit: SavedEdit, doc: Document | null): HTMLElement {
   const element = doc ? findElement(doc, edit.target.selector) : null;
-  const row = el("div", "changes-offered-row");
-  if (element) row.append(el("span", "changes-offered-place", elementLabel(element)));
-  else row.append(el("span", "changes-offered-place", shortSelector(edit.target.selector)), " ", el("span", "changes-offered-gone", NOT_ON_PAGE));
-  row.append(" ", el("span", "changes-offered-change", offerChange(edit)));
-  return row;
+  const where = edit.target.source ? data(edit.target.source) : shortSelector(edit.target.selector);
+  const head = el("div", "diff-place changes-offered-place");
+  if (element) head.append(`${elementLabel(element)} ${where}`);
+  else head.append(where, " ", el("span", "changes-offered-gone", NOT_ON_PAGE));
+  return head;
+}
+
+/** The offered edits as a diff: a head for each run of edits of one element, then a `-` and a `+` line for each edit. */
+function offerLines(edits: readonly SavedEdit[], doc: Document | null): HTMLElement[] {
+  const lines: HTMLElement[] = [];
+  let last: string | null = null;
+  for (const edit of edits) {
+    if (edit.target.selector !== last) lines.push(offerPlace(edit, doc));
+    last = edit.target.selector;
+    for (const text of offerDiff(edit)) lines.push(el("div", text.startsWith("-") ? "diff-del" : "diff-add", text));
+  }
+  return lines;
 }
 
 /** What the button under the offered edits says: how many more it shows, or that it shows fewer. */
@@ -276,7 +266,7 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
       const all = keep?.offeredEdits() ?? [];
       const listed = offeredAll ? all : all.slice(0, OFFER_FIRST);
       const doc = keep?.page() ?? null;
-      offeredList.replaceChildren(...listed.map((one) => offerRow(one, doc)));
+      offeredList.replaceChildren(...offerLines(listed, doc));
       said.push(offeredList);
       if (all.length > OFFER_FIRST) {
         more.textContent = moreLabel(all.length - OFFER_FIRST, offeredAll);
@@ -318,7 +308,8 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
     kept.replaceChildren(...said);
     kept.hidden = said.length === 0;
     node.hidden = count === 0 && said.length === 0;
-    // With no change there is nothing to hand on or undo.
+    // With no change there is nothing to count, hand on or undo.
+    head.hidden = count === 0;
     acts.hidden = count === 0;
     note.hidden = count === 0;
     fold.textContent = `changes (${count})`;
