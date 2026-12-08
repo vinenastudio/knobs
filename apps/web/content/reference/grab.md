@@ -509,7 +509,11 @@ hold the page's text, attribute values and element markup as edited (up to
 64K characters each). a reload makes none of them again on its own. once
 the panel knows what the page saved, the changes show one line, `5 edits
 from before reload` (`1 edit from before reload` for one), with `restore`
-and `dismiss`. only your own click on them does anything. until you pick
+and `dismiss`. under it, one row per saved edit says what restore would
+make: the element as found on the page now (its tag and the start of its
+text), or its selector and `(not on page)` where it is not found, then the
+property with its value before and after; the first 3 show, and a button,
+`and N more`, shows the rest and `show fewer` hides them again. only your own click on them does anything. until you pick
 one, the saved edits stay as they are, so a second reload offers them
 again.
 

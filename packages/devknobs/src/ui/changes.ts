@@ -5,7 +5,8 @@
  * all, shown only while there is a change. The diff lines are folded away until the count's button shows them,
  * and the way the user leaves them is kept where `diff` says. While edits
  * saved from before the reload are offered, with the settings' keep switch on, one line says how many, with
- * `restore` and `dismiss`. Restored html and attribute edits wait there,
+ * `restore` and `dismiss`, and under it what each changes on which element,
+ * the first few until `and N more` shows them all. Restored html and attribute edits wait there,
  * listed, for a click on their `apply`: they could change what a script of
  * the page does, so only the user makes them again. After a restore that
  * missed some, one line says how many, until the next edit. It shows only while there is something to say. To use it:
@@ -14,11 +15,14 @@
  *   view.append(changes.node); changes.destroy();
  */
 
+import { findElement } from "../edit/find";
 import { type Keeper, readSavedEdit, type SavedEdit } from "../edit/keep";
 import type { EditLog } from "../edit/log";
-import { changeCount, data, diffLines, diffText, netChanges, placeLine, promptText } from "../edit/text";
+import { changeCount, data, diffLines, diffText, netChanges, placeLine, promptText, quoted } from "../edit/text";
 import { isMac } from "../engine/ua";
+import { collapse, descendantText } from "../grab/preview";
 import { button, el } from "./dom";
+import { cut } from "./domtree";
 import { comboLabel, withShift } from "./keys";
 
 /** What the copy buttons say for a moment after a copy, and after one that did not go. */
@@ -37,6 +41,75 @@ export const AGENT_NOTE = "agents read and apply edits: knobs.edits() / setEdits
 /** What the line of the edits offered after a reload says, before its buttons. */
 export function offerLine(count: number): string {
   return `${count} ${count === 1 ? "edit" : "edits"} from before reload`;
+}
+
+/** How many of the offered edits the list under the offer shows before its `and N more`. */
+export const OFFER_FIRST = 3;
+
+/** What the row of an offered edit whose element the page does not have says after its selector. */
+export const NOT_ON_PAGE = "(not on page)";
+
+/** The most characters an element's text shows in its label, a value in an offered edit's row, and a selector, each cut. */
+export const LABEL_TEXT_MAX = 30;
+export const OFFER_VALUE_MAX = 40;
+export const SELECTOR_MAX = 40;
+
+/** An element as grab names it: its tag and the start of its text, `<p> "Reading at any size…"`. */
+export function elementLabel(element: Element): string {
+  const tag = `<${element.tagName.toLowerCase()}>`;
+  const parts: string[] = [];
+  descendantText(element, parts, LABEL_TEXT_MAX * 2);
+  const text = collapse(parts.join(" "));
+  return text === "" ? tag : `${tag} ${quoted(cut(text, LABEL_TEXT_MAX))}`;
+}
+
+/** A selector cut at its start where long, as its end names the element: `…main > p.lead`. */
+export function shortSelector(selector: string): string {
+  const chars = [...selector];
+  return data(chars.length > SELECTOR_MAX ? `…${chars.slice(1 - SELECTOR_MAX).join("")}` : selector);
+}
+
+/** What an offered edit changes, in a few words: `color: (was #8a8a8a) → red`, `attribute title: (was not set) → "Hi"`. */
+export function offerChange(edit: SavedEdit): string {
+  const { before, after } = edit;
+  const value = (text: string | null, absent: string): string => (text === null ? absent : data(cut(text, OFFER_VALUE_MAX)));
+  const inQuotes = (text: string | null, absent: string): string => (text === null ? absent : quoted(cut(text, OFFER_VALUE_MAX)));
+  switch (edit.kind) {
+    case "attr":
+      return `attribute ${data(edit.property)}: (was ${inQuotes(before, "not set")}) → ${inQuotes(after, "removed")}`;
+    case "text":
+      return `${data(edit.property)}: (was ${inQuotes(before, "none")}) → ${inQuotes(after, "removed")}`;
+    case "html":
+      return `html: (was ${value(before, "none")}) → ${value(after, "removed")}`;
+    case "hide":
+      return after === null ? "show it again" : "hide it";
+    case "delete":
+      return `delete: ${value(before, "the element")}`;
+    case "move": {
+      const to = edit.to;
+      if (!to) return "move it";
+      return `move it into ${shortSelector(to.parent)}, ${to.next === null ? "at its end" : `before ${shortSelector(to.next)}`}`;
+    }
+    case "css-rule":
+      return before === null ? `new rule ${value(after, "")} { }` : `rule: (was ${value(before, "")}) → ${value(after, "removed")}`;
+    default:
+      return `${data(edit.property)}: (was ${value(before, "not set")}) → ${value(after, "removed")}`;
+  }
+}
+
+/** One offered edit as a row: the element on the page now, or its selector and that the page does not have it, and what it changes. */
+function offerRow(edit: SavedEdit, doc: Document | null): HTMLElement {
+  const element = doc ? findElement(doc, edit.target.selector) : null;
+  const row = el("div", "changes-offered-row");
+  if (element) row.append(el("span", "changes-offered-place", elementLabel(element)));
+  else row.append(el("span", "changes-offered-place", shortSelector(edit.target.selector)), " ", el("span", "changes-offered-gone", NOT_ON_PAGE));
+  row.append(" ", el("span", "changes-offered-change", offerChange(edit)));
+  return row;
+}
+
+/** What the button under the offered edits says: how many more it shows, or that it shows fewer. */
+export function moreLabel(more: number, open: boolean): string {
+  return open ? "show fewer" : `and ${more} more`;
 }
 
 /** What the line after a restore that missed some edits says. */
@@ -72,7 +145,7 @@ export function waitCut(edit: SavedEdit): boolean {
 /** A waiting edit's value as data, cut short unless `full`. */
 export function waitValue(edit: SavedEdit, full = false): string {
   const text = waitText(edit);
-  return data(!full && waitCut(edit) ? `${[...text].slice(0, WAIT_MAX - 1).join("")}…` : text);
+  return data(full ? text : cut(text, WAIT_MAX));
 }
 
 /** An edit that waits: `text on h1.title`, `padding on a.cta`. */
@@ -88,6 +161,8 @@ let made = 0;
 
 export interface Changes {
   node: HTMLElement;
+  /** Draw the offered edits again, against the page shown now. */
+  refresh(): void;
   destroy(): void;
 }
 
@@ -130,6 +205,18 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
   const dismiss = button("chip changes-dismiss", "dismiss");
   dismiss.addEventListener("click", (event: Event) => {
     if (event.isTrusted && event.currentTarget === dismiss) keep?.dismiss();
+  });
+  /** What the offered edits are, the first few at first, and the button that shows them all and fewer again. */
+  const offeredList = el("div", "changes-offered");
+  offeredList.id = `devknobs-offered-${++made}`;
+  let offeredAll = false;
+  const more = button("chip changes-offered-more", "");
+  more.setAttribute("aria-controls", offeredList.id);
+  more.addEventListener("click", () => {
+    offeredAll = !offeredAll;
+    draw();
+    // The button went out and back with the redraw: the focus stays on it.
+    more.focus({ preventScroll: true });
   });
   const list = el("div", "changes-list");
   list.id = `devknobs-changes-${++made}`;
@@ -186,7 +273,17 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
       const line = el("div", "changes-kept-line changes-offer", `${offerLine(offered)} `);
       line.append(restore, " ", dismiss);
       said.push(line);
-    }
+      const all = keep?.offeredEdits() ?? [];
+      const listed = offeredAll ? all : all.slice(0, OFFER_FIRST);
+      const doc = keep?.page() ?? null;
+      offeredList.replaceChildren(...listed.map((one) => offerRow(one, doc)));
+      said.push(offeredList);
+      if (all.length > OFFER_FIRST) {
+        more.textContent = moreLabel(all.length - OFFER_FIRST, offeredAll);
+        more.setAttribute("aria-expanded", String(offeredAll));
+        said.push(more);
+      }
+    } else offeredAll = false;
     const missed = keep?.missed() ?? 0;
     if (missed > 0) said.push(el("div", "changes-kept-line", missedLine(missed)));
     const waiting = keep?.waiting() ?? [];
@@ -243,6 +340,9 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
 
   return {
     node,
+    refresh(): void {
+      if ((keep?.offered() ?? 0) > 0) draw();
+    },
     destroy(): void {
       gone = true;
       stop();

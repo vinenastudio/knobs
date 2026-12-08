@@ -110,7 +110,7 @@ function ruleChain(rule: NonNullable<EditTarget["rule"]>, quote: string): string
 }
 
 /** A text or an attribute's value from the page, always in quotes, as a json string. */
-function quoted(text: string): string {
+export function quoted(text: string): string {
   return JSON.stringify(text).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 

@@ -250,7 +250,10 @@ export function createElementsView(context: StylesContext, parts: ElementsParts 
   return {
     node,
     show: (element, pseudo) => styles.show(element, pseudo),
-    refresh: () => styles.refresh(),
+    refresh(): void {
+      styles.refresh();
+      changes.refresh();
+    },
     escape: () => tree.escape() || styles.escape(),
     focus: () => styles.focus(),
     picked(): void {

@@ -504,6 +504,8 @@ describe("the settings' keep edits switch", () => {
         on = next;
       },
       offered: () => 0,
+      offeredEdits: () => [],
+      page: () => ({}) as Document,
       restore: () => undefined,
       dismiss: () => undefined,
       missed: () => 0,
