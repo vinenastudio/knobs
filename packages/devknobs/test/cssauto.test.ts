@@ -6,8 +6,10 @@ import {
   cssName,
   type CssWorld,
   customsIn,
+  enclosing,
   GLOBAL_KEYWORDS,
   listKey,
+  listPlace,
   matching,
   MOST,
   NAMED_COLORS,
@@ -29,7 +31,9 @@ const KNOWN: Record<string, (value: string) => boolean> = {
   padding: (value) => /^\d/.test(value),
   "padding-top": (value) => /^\d/.test(value),
   margin: (value) => value === "auto" || /^\d/.test(value),
-  color: (value) => NAMED_COLORS.includes(value),
+  color: (value) => NAMED_COLORS.includes(value) || /^(rgb|rgba|oklch|color-mix)\(/.test(value),
+  transform: (value) => value === "none" || /^(translate|rotate|scale|skew|matrix|perspective)\w*\(/.test(value),
+  "background-image": (value) => value === "none" || /^((repeating-)?(linear|radial|conic)-gradient|url|image-set)\(/.test(value),
   "font-family": () => true,
   "-webkit-mask": () => false,
 };
@@ -105,6 +109,70 @@ describe("the values a field suggests", () => {
   test("for a custom property are var() of the others and the global keywords, and none for a property the browser does not know", () => {
     expect(valueSuggestions("--accent", world())).toEqual(["var(--brand)", "var(--gap)", ...GLOBAL_KEYWORDS]);
     expect(valueSuggestions("colour", world())).toEqual([]);
+  });
+
+  test("hold the functions the browser takes for the property, as empty parens, among its keywords", () => {
+    const transform = valueSuggestions("transform", world());
+    for (const one of ["translate()", "translateX()", "translate3d()", "rotate()", "scale()", "matrix()"]) expect(transform).toContain(one);
+    expect(transform).not.toContain("linear-gradient()");
+    expect(transform).not.toContain("rgb()");
+    expect(matching(transform, "tra")[0]).toBe("translate()");
+    const images = valueSuggestions("background-image", world());
+    for (const one of ["linear-gradient()", "repeating-conic-gradient()", "url()", "image-set()"]) expect(images).toContain(one);
+    expect(images).not.toContain("translate()");
+    const colors = valueSuggestions("color", world());
+    for (const one of ["rgb()", "rgba()", "oklch()", "color-mix()"]) expect(colors).toContain(one);
+    expect(colors).not.toContain("hsl()");
+    // Before the named colors, in the keywords' alphabetical run.
+    expect(colors.indexOf("rgb()")).toBeLessThan(colors.indexOf("aliceblue"));
+    expect(valueSuggestions("display", world())).not.toContain("translate()");
+  });
+
+  test("inside a function's parens are var() of the custom properties, with the named colors where it takes a color", () => {
+    expect(valueSuggestions("transform", world(), "translate")).toEqual(["var(--brand)", "var(--gap)"]);
+    const stops = valueSuggestions("background-image", world(), "linear-gradient");
+    expect(stops.slice(0, 2)).toEqual(["var(--brand)", "var(--gap)"]);
+    expect(stops).toContain("red");
+    expect(stops).not.toContain("inherit");
+    expect(valueSuggestions("colour", world(), "translate")).toEqual([]);
+  });
+
+  test("name the function whose parens hold the word", () => {
+    expect(enclosing("translate(", 10)).toBe("translate");
+    expect(enclosing("translateX(1px, ", 16)).toBe("translatex");
+    expect(enclosing("calc(var(--a) + ", 16)).toBe("calc");
+    expect(enclosing("1px (", 5)).toBe("");
+    expect(enclosing("rotate(0deg) sc", 13)).toBeNull();
+    expect(enclosing("none", 4)).toBeNull();
+  });
+});
+
+describe("where the list goes", () => {
+  const field = { top: 300, bottom: 320 };
+
+  test("under the field where it fits there", () => {
+    expect(listPlace(field, { top: 0, bottom: 600 }, 200, 110)).toEqual({ top: 320, height: 200, above: false });
+  });
+
+  test("over the field where it fits there and not under", () => {
+    expect(listPlace(field, { top: 0, bottom: 400 }, 200, 110)).toEqual({ top: 100, height: 200, above: true });
+  });
+
+  test("where it fits on no side, under the field while six lines fit there, as tall as the room", () => {
+    expect(listPlace(field, { top: 200, bottom: 450 }, 200, 110)).toEqual({ top: 320, height: 130, above: false });
+  });
+
+  test("where it fits on no side and six lines do not fit under, on the side with more room", () => {
+    expect(listPlace(field, { top: 150, bottom: 380 }, 200, 110)).toEqual({ top: 150, height: 150, above: true });
+    expect(listPlace(field, { top: 280, bottom: 380 }, 200, 110)).toEqual({ top: 320, height: 60, above: false });
+  });
+
+  test("a short list stays under while it fits, however little room there is", () => {
+    expect(listPlace(field, { top: 0, bottom: 360 }, 36, 110)).toEqual({ top: 320, height: 36, above: false });
+  });
+
+  test("a field behind the foot of the view opens the list over it", () => {
+    expect(listPlace({ top: 560, bottom: 580 }, { top: 40, bottom: 540 }, 200, 110)).toEqual({ top: 360, height: 200, above: true });
   });
 });
 
@@ -273,6 +341,48 @@ describe("the list under a field", () => {
     typed(input, "1px var(--g");
     key(input, auto, "Tab");
     expect(input.value).toBe("1px var(--gap)");
+  });
+
+  test("a function taken goes in with the caret between its parens and the list closed, and its parens ask for their own", () => {
+    const { row, input } = field();
+    const caret = (at: number) => Reflect.set(input, "selectionStart", at);
+    Reflect.set(input, "setSelectionRange", caret);
+    const asked: (string | null)[] = [];
+    const auto = autocomplete(
+      input as unknown as HTMLInputElement,
+      (inside) => {
+        asked.push(inside);
+        return inside === null ? ["translate()", "translateX()", "none"] : ["var(--gap)"];
+      },
+      "value",
+    );
+    typed(input, "tra");
+    expect(options(row)).toEqual(["translate()", "translateX()"]);
+    key(input, auto, "Tab");
+    expect(input.value).toBe("translate()");
+    expect(Reflect.get(input, "selectionStart")).toBe("translate(".length);
+    expect(auto.open()).toBe(false);
+    // The caret between the parens: what goes there is the function's.
+    input.value = "translate(--g)";
+    caret("translate(--g".length);
+    input.fire("input");
+    expect(asked).toEqual([null, "translate"]);
+    expect(options(row)).toEqual(["var(--gap)"]);
+    key(input, auto, "Enter");
+    expect(input.value).toBe("translate(var(--gap))");
+  });
+
+  test("a function whose parens are typed already is taken by its name, its arguments kept", () => {
+    const { input } = field();
+    const caret = (at: number) => Reflect.set(input, "selectionStart", at);
+    Reflect.set(input, "setSelectionRange", caret);
+    const auto = autocomplete(input as unknown as HTMLInputElement, () => ["translate()", "translateX()"], "value");
+    input.value = "tra(1px)";
+    caret(3);
+    input.fire("input");
+    key(input, auto, "Enter");
+    expect(input.value).toBe("translate(1px)");
+    expect(Reflect.get(input, "selectionStart")).toBe("translate(".length);
   });
 
   test("Tab takes the first, and a value keeps the words around its own", () => {

@@ -273,7 +273,7 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     if (!field.value.isConnected) return;
     const input = editField(field.text, `value of ${field.property}`);
     const world = browserCss(field.place.element);
-    const auto = autocomplete(input, () => valueSuggestions(field.property, world), "value");
+    const auto = autocomplete(input, (inside) => valueSuggestions(field.property, world, inside), "value");
     lists = [auto];
     // Arrow keys try values on the page while the field is open.
     const trial = cssTrial(field.place, field.property);
@@ -461,7 +461,7 @@ export function createCssEditor(context: CssEditorContext): CssEditor {
     const value = editField("", "property value");
     const world = browserCss(place.element);
     const names = autocomplete(name, () => nameSuggestions(world), "name");
-    const values = autocomplete(value, () => valueSuggestions(name.value, world), "value");
+    const values = autocomplete(value, (inside) => valueSuggestions(name.value, world, inside), "value");
     lists = [names, values];
     row.append(name, el("span", "css-punct", ": "), value, el("span", "css-punct", ";"));
     control.replaceWith(row);
