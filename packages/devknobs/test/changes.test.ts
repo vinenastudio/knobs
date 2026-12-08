@@ -111,6 +111,52 @@ describe("the changes", () => {
     expect([again.find("changes-list")[0]?.hidden, kept]).toEqual([true, [true, false]]);
   });
 
+  test("leave no empty list at 0 changes, with the diff left shown", () => {
+    changes = createChanges(log, () => true, true, null, { get: () => true, set: () => undefined });
+    const node = fake(changes.node);
+    edit("color", "blue");
+    expect(node.find("changes-list")[0]?.hidden).toBe(false);
+    log.undo();
+    expect(node.find("changes-list")[0]?.hidden).toBe(true);
+  });
+
+  test("a focused button that hides gives the focus away, so Z and ⇧Z still reach the view", () => {
+    let away = 0;
+    changes = createChanges(log, () => true, true, null, null, () => void away++);
+    const node = fake(changes.node);
+    const root = Object.assign(new FakeNode("body"), { activeElement: null as FakeNode | null });
+    root.append(node);
+    edit("color", "blue");
+    root.activeElement = node.find("changes-toggle")[0] ?? null;
+    log.undo();
+    expect(away).toBe(1);
+    edit("color", "blue");
+    root.activeElement = control(node, "undo all");
+    control(node, "undo all").fire("click");
+    expect(away).toBe(2);
+    // Focus elsewhere, or a button that stays: nothing moves.
+    edit("color", "blue");
+    edit("margin", "4px");
+    root.activeElement = node.find("changes-toggle")[0] ?? null;
+    log.undo();
+    root.activeElement = null;
+    log.undo();
+    expect(away).toBe(2);
+  });
+
+  test("a focused button that hides gives the focus to restore while an offer shows", () => {
+    let away = 0;
+    const { keep } = stubKeeper({ offered: () => 2 });
+    changes = createChanges(log, () => true, true, keep, null, () => void away++);
+    const node = fake(changes.node);
+    const root = Object.assign(new FakeNode("body"), { activeElement: null as FakeNode | null });
+    root.append(node);
+    edit("color", "blue");
+    root.activeElement = node.find("changes-toggle")[0] ?? null;
+    log.undo();
+    expect([control(node, "restore").focused, away]).toEqual([true, 0]);
+  });
+
   test("with no place to keep it, fold the diff at first all the same", () => {
     const node = start();
     edit("color", "blue");
@@ -332,6 +378,36 @@ describe("the edits offered after a reload", () => {
     expect(rows(node).slice(6)).toEqual(["…on:nth-child(2) > div.card > span.price (not on page)", "- color: blue;"]);
     // Not on page is said in words, not only in a color.
     expect(node.find("changes-offered-gone").map((one) => one.textContent)).toEqual(["(not on page)"]);
+  });
+
+  test("group the edits by element, not by run, the head with the last source known", () => {
+    const offered = [
+      color("p.a", "blue", "red"),
+      color("p.b", "blue", "green"),
+      { kind: "css-value" as const, target: { selector: "p.a", source: "src/app.tsx:12" }, property: "margin", before: "0", after: "4px" },
+    ];
+    const { keep } = stubKeeper({ offered: () => offered.length, offeredEdits: () => offered });
+    changes = createChanges(log, () => true, true, keep);
+    const node = fake(changes.node);
+    expect(rows(node)).toEqual([
+      "p.a · src/app.tsx:12 (not on page)",
+      "- color: blue;",
+      "+ color: red;",
+      "- margin: 0;",
+      "+ margin: 4px;",
+      "p.b (not on page)",
+      "- color: blue;",
+      "+ color: green;",
+    ]);
+  });
+
+  test("keep a long move's places whole, so its two lines differ at their ends", () => {
+    const before = 'before <li class="item item--active rounded-md px-4 py-2"> in <ul class="nav-list primary">';
+    const after = 'before <li class="item item--active rounded-md px-4 py-2"> in <ul class="nav-list secondary">';
+    const said = offerDiff({ kind: "move", target: { selector: "li" }, property: "node", before, after, from: { parent: "ul.primary", next: null }, to: { parent: "ul.secondary", next: null } });
+    expect(said).toEqual([`- ${before}`, `+ ${after}`]);
+    expect(said[0]?.endsWith('in <ul class="nav-list primary">')).toBe(true);
+    expect(said[0]?.slice(2)).not.toBe(said[1]?.slice(2));
   });
 
   test("say the other kinds as the changes diff does, values cut, page text as data", () => {

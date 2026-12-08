@@ -144,7 +144,7 @@ reload` with `restore` and `dismiss`, and under it the edits as a diff:
 the element, `<p> "Reading at any size…"` and its selector, then
 `- color: #8a8a8a;` and `+ color: red;`, the first 3 edits until
 `and N more` shows them all; an element the page no longer has shows its
-selector and `(not on page)`. restore makes them again where the
+selector, its file and line where known, and `(not on page)`. restore makes them again where the
 page still has them, and says how many could not be restored. dismiss
 forgets them, and so does a new edit, which starts a new saved set. html
 and attribute edits wait after restore until you click `apply`, as a page

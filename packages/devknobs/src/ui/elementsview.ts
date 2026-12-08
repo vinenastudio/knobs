@@ -145,7 +145,8 @@ export function createElementsView(context: StylesContext, parts: ElementsParts 
     parts.page,
   );
   const keep = parts.keep === undefined ? keeper() : parts.keep;
-  const changes = createChanges(log, copy, undefined, keep, context.diff ?? null);
+  // A focused button that hides leaves the focus on the tree, where Z and ⇧Z still reach the view.
+  const changes = createChanges(log, copy, undefined, keep, context.diff ?? null, () => tree.focus());
   const split = el("div", "dom-split");
   split.setAttribute("role", "separator");
   split.setAttribute("aria-orientation", "horizontal");

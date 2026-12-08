@@ -69,30 +69,39 @@ export function shortSelector(selector: string): string {
   return data(chars.length > SELECTOR_MAX ? `…${chars.slice(1 - SELECTOR_MAX).join("")}` : selector);
 }
 
-/** What an offered edit changes, as the diff says it: `- color: #8a8a8a;` and `+ color: red;`, each value cut. */
+/** What an offered edit changes, as the diff says it: `- color: #8a8a8a;` and `+ color: red;`, each value cut. A move's places are not cut: their ends tell them apart. */
 export function offerDiff(edit: SavedEdit): string[] {
-  const value = (text: string | null): string | null => (text === null ? null : cut(text, OFFER_VALUE_MAX));
+  const value = (text: string | null): string | null => (text === null || edit.kind === "move" ? text : cut(text, OFFER_VALUE_MAX));
   return diffLines({ kind: edit.kind, property: edit.property, before: value(edit.before), after: value(edit.after) });
 }
 
-/** The head of an element's offered edits: the element on the page now and where it is written, or its selector and that the page does not have it. */
-function offerPlace(edit: SavedEdit, doc: Document | null): HTMLElement {
-  const element = doc ? findElement(doc, edit.target.selector) : null;
-  const where = edit.target.source ? data(edit.target.source) : shortSelector(edit.target.selector);
-  const head = el("div", "diff-place changes-offered-place");
-  if (element) head.append(`${elementLabel(element)} ${where}`);
-  else head.append(where, " ", el("span", "changes-offered-gone", NOT_ON_PAGE));
+/** The head of an element's offered edits: the element on the page now and where it is written, or its selector, its source where known, and that the page does not have it. */
+function offerPlace(target: SavedEdit["target"], doc: Document | null): HTMLElement {
+  const element = doc ? findElement(doc, target.selector) : null;
+  const head = el("div", "diff-place");
+  if (element) head.append(`${elementLabel(element)} ${target.source ? data(target.source) : shortSelector(target.selector)}`);
+  else head.append(target.source ? `${shortSelector(target.selector)} · ${data(target.source)}` : shortSelector(target.selector), " ", el("span", "changes-offered-gone", NOT_ON_PAGE));
   return head;
 }
 
-/** The offered edits as a diff: a head for each run of edits of one element, then a `-` and a `+` line for each edit. */
+/** The offered edits as a diff: a head for each element, in the order they first show, then a `-` and a `+` line for each edit on it. */
 function offerLines(edits: readonly SavedEdit[], doc: Document | null): HTMLElement[] {
-  const lines: HTMLElement[] = [];
-  let last: string | null = null;
+  const groups = new Map<string, { target: SavedEdit["target"]; edits: SavedEdit[] }>();
   for (const edit of edits) {
-    if (edit.target.selector !== last) lines.push(offerPlace(edit, doc));
-    last = edit.target.selector;
-    for (const text of offerDiff(edit)) lines.push(el("div", text.startsWith("-") ? "diff-del" : "diff-add", text));
+    const group = groups.get(edit.target.selector);
+    if (!group) groups.set(edit.target.selector, { target: edit.target, edits: [edit] });
+    else {
+      group.edits.push(edit);
+      // The last that knows where it is written, as the changes diff says it.
+      if (edit.target.source) group.target = edit.target;
+    }
+  }
+  const lines: HTMLElement[] = [];
+  for (const group of groups.values()) {
+    lines.push(offerPlace(group.target, doc));
+    for (const edit of group.edits) {
+      for (const text of offerDiff(edit)) lines.push(el("div", text.startsWith("-") ? "diff-del" : "diff-add", text));
+    }
   }
   return lines;
 }
@@ -168,7 +177,11 @@ export interface DiffShown {
   set(open: boolean): void;
 }
 
-export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Keeper | null = null, diffShown: DiffShown | null = null): Changes {
+/**
+ * `away` takes the focus where the keys still reach, when a redraw hides or
+ * takes out the button that had it and no restore shows to take it.
+ */
+export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Keeper | null = null, diffShown: DiffShown | null = null, away: (() => void) | null = null): Changes {
   const node = el("section", "changes");
   node.setAttribute("aria-label", "changes");
   const head = el("div", "changes-head");
@@ -254,7 +267,25 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
   diff.addEventListener("click", () => void copied(diff, diffText(log.list())));
   undoAll.addEventListener("click", () => log.undoAll());
 
+  /** Whether a node is out of the section now, or in a part of it that is hidden. */
+  function unseen(at: Element): boolean {
+    if (node.hidden || !node.contains(at)) return true;
+    for (let up: Element | null = at; up && up !== node; up = up.parentElement) if ((up as HTMLElement).hidden) return true;
+    return false;
+  }
+
   function draw(): void {
+    const root = node.getRootNode?.() as Document | ShadowRoot | undefined;
+    const active = root?.activeElement ?? null;
+    const had = active !== null && node.contains(active) ? active : null;
+    paint();
+    // The button that had the focus went or hid: the focus goes where Z and ⇧Z still reach.
+    if (!had || !unseen(had)) return;
+    if (!unseen(restore)) restore.focus({ preventScroll: true });
+    else away?.();
+  }
+
+  function paint(): void {
     const edits = log.list();
     const count = changeCount(edits);
     const said: HTMLElement[] = [];
@@ -314,7 +345,7 @@ export function createChanges(log: EditLog, copy: Copy, mac = isMac(), keep: Kee
     note.hidden = count === 0;
     fold.textContent = `changes (${count})`;
     fold.setAttribute("aria-expanded", String(open));
-    list.hidden = !open;
+    list.hidden = count === 0 || !open;
     const lines: HTMLElement[] = [];
     for (const group of netChanges(edits)) {
       lines.push(el("div", "diff-place", placeLine(group.target, group.markup)));
