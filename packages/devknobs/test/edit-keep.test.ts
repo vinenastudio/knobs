@@ -419,7 +419,9 @@ describe("the keeper", () => {
   test("an attribute edit left waiting never stops the later edits from being saved, and a reload offers them all", async () => {
     const store = memoryStore(toKept([{ id: 1, ...change("planted").edit }]).kept);
     const log = createEditLog();
-    const keep = createKeeper({ log, store, view: VIEW, replay: async () => replayEdits, settled: async () => undefined });
+    // A replay that holds, as the real one does an attribute edit: the test's view has no page to make it on.
+    const hold: Replay = (_into, entries) => ({ applied: [], skipped: [], waiting: entries.map((one) => readSavedEdit(one)).filter((one) => one !== null) });
+    const keep = createKeeper({ log, store, view: VIEW, replay: async () => hold, settled: async () => undefined });
     keep.restore();
     // The replay runs a few turns later, more on a slow machine: wait for it, not for a set count of turns.
     for (let turn = 0; turn < 100 && keep.waiting().length === 0; turn++) await flush();
