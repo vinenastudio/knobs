@@ -141,8 +141,10 @@ function viewOf(place: CssPlace): Window | null {
  * A value changed, or a property added: `after` set on the block. Null
  * where nothing would change. The value before is read from the block as it
  * is now, and undo sets it back, or takes the property out where it was not set.
+ * With `at`, a property the block does not set goes in at that place among
+ * its declarations, not at their end.
  */
-export function cssValue(kind: "css-value" | "css-add", place: CssPlace, property: string, after: string): Change | null {
+export function cssValue(kind: "css-value" | "css-add", place: CssPlace, property: string, after: string, at?: number): Change | null {
   const name = nameOf(property);
   const next = after.trim();
   if (name === "" || next === "") return null;
@@ -151,7 +153,7 @@ export function cssValue(kind: "css-value" | "css-add", place: CssPlace, propert
   if (before === next) return null;
   const change: Change = {
     edit: { kind, target: targetOf(place), property: name, before, after: next },
-    apply: () => setText(style, element, name, next),
+    apply: () => (at === undefined ? setText(style, element, name, next) : insertAt(style, element, name, next, at)),
     revert: () => void setText(style, element, name, before),
     view: viewOf(place),
   };

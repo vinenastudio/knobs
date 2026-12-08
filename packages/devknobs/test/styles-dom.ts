@@ -154,6 +154,22 @@ export class FakeNode {
     this.parentElement = null;
   }
 
+  /** Put nodes right after this one, as `after()`. */
+  after(...nodes: FakeNode[]): void {
+    const parent = this.parentElement;
+    if (!parent) return;
+    for (const node of nodes) node.remove();
+    parent.children.splice(parent.children.indexOf(this) + 1, 0, ...nodes);
+    for (const node of nodes) node.parentElement = parent;
+  }
+
+  /** The node at the top of its tree, as a document or a shadow root is. */
+  getRootNode(): FakeNode {
+    let at: FakeNode = this;
+    while (at.parentElement) at = at.parentElement;
+    return at;
+  }
+
   get parentNode(): FakeNode | null {
     return this.parentElement;
   }

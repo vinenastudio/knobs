@@ -800,7 +800,11 @@ export function createStylesView(context: StylesContext, page: StylesPage = PAGE
     const place = editor?.placeOf(block, owner) ?? null;
     const lines = blockLines(block, found.variables, place);
     section.append(...lines.map((one) => one.node));
-    if (place && editor) section.append(editor.addLine(place));
+    if (place && editor) {
+      const add = editor.addLine(place);
+      section.append(add);
+      editor.emptyClicks(section, add, place, lines.map((one) => one.node));
+    }
     byId.set(block.id, section);
     return { node: section, lines, group, blank: block.id === BLANK };
   }
