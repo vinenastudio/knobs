@@ -126,8 +126,13 @@ export function releaseItem(id: string): void {
     return;
   }
   for (const key of keys) {
+    const taken = join(root, key, "taken");
+    const item = readItem(join(taken, `${id}.json`));
+    if (item === null) continue;
     try {
-      renameSync(join(root, key, "taken", `${id}.json`), join(root, key, `${id}.json`));
+      const { claimedBy: _, ...unclaimed } = item;
+      writeAtomic(taken, `${id}.json`, JSON.stringify(unclaimed));
+      renameSync(join(taken, `${id}.json`), join(root, key, `${id}.json`));
       return;
     } catch {
       // Not claimed in this inbox.

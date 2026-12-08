@@ -473,6 +473,7 @@ describe("knobs mcp", () => {
     // Nobody takes it over: it still waits for this session's hooks, claimed by the server that died.
     expect(textsIn(hand)).toEqual([`${id}.txt`]);
     expect(JSON.parse(readFileSync(join(inboxDir(cwd), "taken", `${id}.json`), "utf8")).claimedBy).toBe(a.child.pid);
+    expect(textOf(await again.request(2, "tools/call", { name: "pending_items", arguments: {} }))).toContain(id);
     expect((await hook("prompt", claude.pid ?? 0).done).stdout).toContain("unshown at the crash");
     expect(await hook("prompt", claude.pid ?? 0).done).toMatchObject({ code: 0, stdout: "" });
     again.child.stdin.end();

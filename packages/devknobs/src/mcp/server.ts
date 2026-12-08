@@ -15,7 +15,7 @@ import process from "node:process";
 import { createInterface } from "node:readline";
 import { VERSION } from "../version";
 import { extraExtensionIds, hubPort, startHub } from "./http";
-import { claimItem, ensureInbox, inboxDir, isItemId, type Item, knobsHome, markDone, pendingItems, privateDirs, prune, takenItem, writeAtomic } from "./inbox";
+import { claimItem, ensureInbox, inboxDir, isItemId, type Item, knobsHome, markDone, pendingItems, privateDirs, prune, releaseItem, takenItem, writeAtomic } from "./inbox";
 import { renderHand, renderItem, renderPending } from "./render";
 import { alive, claudeAbove, handDir, isLocalOrigin, liveSessions, orphanOwner, originOf, pruneHands, removeSession, type Session, saveSession } from "./sessions";
 
@@ -155,6 +155,7 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
       writeAtomic(hand, `${id}.txt`, body);
     } catch (error) {
       log(`could not hand over ${id}: ${error instanceof Error ? error.message : String(error)}`);
+      releaseItem(id);
     }
   };
   /** Take back an item's text the hooks have not shown yet, once the agent read the item here. */
@@ -172,7 +173,7 @@ export function startMcp(args: readonly string[], cwd: string = process.cwd(), e
     return names
       .filter((name) => name.endsWith(".txt"))
       .map((name) => takenItem(inbox, name.slice(0, -4)))
-      .filter((item): item is Item => item !== null && item.claimedBy === process.pid);
+      .filter((item): item is Item => item !== null && (item.claimedBy === process.pid || gone(item.claimedBy)));
   };
   // Channel mode: claim each item that is this session's and send it as a channel event. Hand mode: claim it and
   // hand it to the hooks; an item over the hooks' budget is handed as a line that says to call get_item.
