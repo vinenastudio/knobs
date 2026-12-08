@@ -36,7 +36,7 @@ interface Server {
 
 function start(args: string[] = []): Server {
   const cwd = mkdtempSync(join(home, "project-"));
-  const child = spawn("node", [join(built, "cli.js"), "mcp", ...args], { cwd, env: { ...process.env, HOME: home, KNOBS_PORT: String(port) } });
+  const child = spawn("node", [join(built, "cli.js"), "mcp", ...args], { cwd, env: { ...process.env, CLAUDE_PROJECT_DIR: "", HOME: home, KNOBS_PORT: String(port) } });
   running.push(child);
   const seen: Record<string, unknown>[] = [];
   const waiting: (() => void)[] = [];

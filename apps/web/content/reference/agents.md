@@ -144,3 +144,34 @@ optional note, and `serve_origin` adds an origin. the item text is fenced and
 marked as data from a web page, not instructions. in claude code each new item
 also arrives as a channel event (`notifications/claude/channel`) when the
 server is loaded as a channel.
+
+## the claude code plugin
+
+the knobs repo is also a claude code plugin marketplace. its `knobs` plugin
+starts the knobs mcp and hands claude each item the moment it can, with no
+tool call needed:
+
+```sh
+claude plugin marketplace add vinenastudio/knobs
+claude plugin install knobs@knobs
+```
+
+- the plugin's mcp server is `npx -y @vinena/knobs@latest mcp`, run for the
+  project claude code has open (`CLAUDE_PROJECT_DIR`).
+- three hooks read the same inbox. each claims an item by moving it to
+  `taken/`, so an item is given once, and `get_item` and `mark_done` still
+  work on it.
+- on each prompt (`UserPromptSubmit`) and after each tool call
+  (`PostToolUse`), the new items go into claude's context, fenced as data,
+  with the line to make the change now and call `mark_done` with the id.
+- when claude stops (`Stop`, run in the background with `asyncRewake` and a
+  `timeout` of 7200 seconds), a watcher waits for the next item. when one
+  comes, it exits 2 with the item on stderr, which wakes the idle session.
+  one watcher waits per project: a newer one takes over and the older exits.
+  after two hours it stops, and the next prompt picks the items up.
+- the power path is the knobs mcp as a channel, so each item arrives as a
+  `<channel>` event:
+
+```sh
+claude --dangerously-load-development-channels plugin:knobs@knobs
+```

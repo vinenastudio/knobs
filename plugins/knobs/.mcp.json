@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "knobs": {
+      "command": "npx",
+      "args": ["-y", "@vinena/knobs@latest", "mcp"]
+    }
+  }
+}

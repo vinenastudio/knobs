@@ -1,0 +1,15 @@
+{
+  "name": "knobs",
+  "owner": { "name": "Mert Düzgün" },
+  "metadata": {
+    "description": "The knobs plugin for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "knobs",
+      "source": "./plugins/knobs",
+      "description": "Get the changes you send from the page with knobs: the knobs mcp server, and hooks that hand each item to Claude, also when the session is idle.",
+      "homepage": "https://knobs.dev/docs/agents"
+    }
+  ]
+}

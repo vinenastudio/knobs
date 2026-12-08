@@ -1,0 +1,39 @@
+{
+  "description": "Hand Claude the items the user sends from the page with knobs: on each prompt, after each tool call, and when the session is idle.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/knobs-hook.mjs\" prompt",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/knobs-hook.mjs\" tool",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/knobs-hook.mjs\" stop",
+            "asyncRewake": true,
+            "timeout": 7200
+          }
+        ]
+      }
+    ]
+  }
+}

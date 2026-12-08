@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `npx @vinena/knobs mcp` is an mcp server for coding agents, started in the project's folder. it keeps a local inbox for the project and takes what pages on localhost send to `http://127.0.0.1:47816/items` (`KNOBS_PORT` to change it), routed to the agent that serves the page's origin (`--origin`, `KNOBS_ORIGINS` or the `serve_origin` tool). the agent reads it with `pending_items` and `get_item`, closes it with `mark_done`, and in claude code each new item also arrives as a channel event
+- a claude code plugin, `claude plugin marketplace add vinenastudio/knobs` then `claude plugin install knobs@knobs`: it starts the knobs mcp for the open project, and its hooks hand claude each new item on the next prompt or tool call, or wake the idle session when one comes
 
 ## 0.7.8
 

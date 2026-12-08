@@ -1,0 +1,9 @@
+{
+  "name": "knobs",
+  "description": "Get the changes you send from the page with knobs: the knobs mcp server, and hooks that hand each item to Claude, also when the session is idle.",
+  "author": { "name": "Mert Düzgün" },
+  "homepage": "https://knobs.dev/docs/agents",
+  "repository": "https://github.com/vinenastudio/knobs",
+  "license": "MIT",
+  "keywords": ["knobs", "mcp", "browser", "frontend"]
+}

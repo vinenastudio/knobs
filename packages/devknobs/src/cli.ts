@@ -568,7 +568,8 @@ function isMain(): boolean {
 if (isMain()) {
   const [command, ...rest] = process.argv.slice(2);
   if (command === "mcp") {
-    const code = startMcp(rest);
+    // A Claude Code plugin's server gets the project's folder here, wherever it was started.
+    const code = startMcp(rest, process.env.CLAUDE_PROJECT_DIR || process.cwd());
     if (code !== null) process.exitCode = code;
   } else process.exitCode = run(process.argv.slice(2), process.cwd());
 }

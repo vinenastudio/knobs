@@ -64,3 +64,21 @@ claude code:
 ```sh
 claude mcp add knobs -- npx @vinena/knobs mcp --origin http://localhost:3000
 ```
+
+## the claude code plugin
+
+the knobs plugin starts the knobs mcp for you and hands claude each item as
+it comes, also when the session is idle:
+
+```sh
+claude plugin marketplace add vinenastudio/knobs
+claude plugin install knobs@knobs
+```
+
+its hooks give claude the new items on each prompt and after each tool call,
+and a background `Stop` hook wakes an idle session when an item comes. to get
+each item as a channel event too:
+
+```sh
+claude --dangerously-load-development-channels plugin:knobs@knobs
+```
