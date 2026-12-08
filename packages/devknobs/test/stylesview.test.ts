@@ -1106,6 +1106,36 @@ describe("editing", () => {
     expect(log.list()).toEqual([]);
   });
 
+  test("escape after stepping a new shorthand over a longhand leaves the block as it was", () => {
+    style.cssText = "color: red; padding-top: 5px;";
+    const node = editing();
+    node.find("css-add")[0]?.fire("click");
+    const [name, value] = node.find("css-edit");
+    if (!name || !value) throw new Error("no fields");
+    type(name, "padding");
+    name.fire("keydown", { key: "Enter" });
+    type(value, "4px");
+    value.fire("keydown", { key: "ArrowUp" });
+    value.fire("keydown", { key: "Escape" });
+    expect(style.cssText).toBe("color: red; padding-top: 5px;");
+    expect(log.list()).toEqual([]);
+  });
+
+  test("enter after stepping a new shorthand over a longhand makes one edit from the block as it was", () => {
+    style.cssText = "color: red; padding-top: 5px;";
+    const node = editing();
+    node.find("css-add")[0]?.fire("click");
+    const [name, value] = node.find("css-edit");
+    if (!name || !value) throw new Error("no fields");
+    type(name, "padding");
+    name.fire("keydown", { key: "Enter" });
+    type(value, "4px");
+    value.fire("keydown", { key: "ArrowUp" });
+    value.fire("keydown", { key: "Enter" });
+    expect(log.list()).toMatchObject([{ kind: "css-add", property: "padding", after: "5px" }]);
+    expect(style.cssText).toBe("color: red; padding: 5px;");
+  });
+
   test("a new property's stepped value is one edit, which undo takes out", () => {
     const node = editing();
     node.find("css-add")[0]?.fire("click");

@@ -178,16 +178,23 @@ export function cssTrial(place: Pick<CssPlace, "style" | "element">, property: s
   const { style, element } = place;
   /** The value before the first try, null where it was not set; undefined until a try. */
   let before: string | null | undefined;
+  /** The whole block before the first try, as a shorthand tried over its longhands takes them out. */
+  let saved = "";
   return {
     set(text) {
       if (name === "") return false;
       // Read before the first try: a value the page half took is put back too.
-      if (before === undefined) before = valueIn(style, name);
+      if (before === undefined) {
+        before = valueIn(style, name);
+        saved = style.cssText;
+      }
       return setText(style, element, name, text);
     },
     restore() {
       if (before === undefined) return;
-      setText(style, element, name, before);
+      // A longhand under a var() shorthand reads empty, so such a block cannot be written back whole.
+      if (parseDeclarations(saved).every((written) => written.value !== "")) style.cssText = saved;
+      else setText(style, element, name, before);
       before = undefined;
     },
   };
