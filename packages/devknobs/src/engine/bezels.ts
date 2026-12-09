@@ -458,22 +458,32 @@ export function bezelMock(id: string, orientation: OrientationValue): Mock | nul
 interface Load {
   state: "loading" | "ready" | "failed";
   url: string;
+  tried: Set<string>;
   waiting: Set<() => void>;
 }
 
 const loads = new Map<string, Load>();
 
 /**
- * Load an image, once. `settled` hears when a load that is still under way
- * ends, either way. Failed where there is no image to load, or nothing to
- * load one with.
+ * Load an image, once per reachable address. `settled` hears when a load that
+ * is still under way ends, either way. Failed where there is no image to load,
+ * or nothing to load one with; retries if a new address appears later (e.g.
+ * once the extension base URL arrives).
  */
 export function loadBezel(file: string, settled: () => void): Load["state"] {
   let load = loads.get(file);
+  if (load?.state === "failed") {
+    const tried = load.tried;
+    if (urlsOf(file).some((url) => !tried.has(url))) {
+      loads.delete(file);
+      load = undefined;
+    }
+  }
   if (!load) {
     const [first = "", ...rest] = urlsOf(file);
     if (!first || typeof Image === "undefined") return "failed";
-    const started: Load = { state: "loading", url: first, waiting: new Set() };
+    const tried = new Set<string>();
+    const started: Load = { state: "loading", url: first, tried, waiting: new Set() };
     load = started;
     loads.set(file, started);
     const settle = (state: Load["state"]) => {
@@ -483,12 +493,16 @@ export function loadBezel(file: string, settled: () => void): Load["state"] {
       for (const tell of waiting) tell();
     };
     const attempt = (url: string) => {
+      tried.add(url);
       const image = new Image();
       image.onload = () => {
         started.url = url;
         settle("ready");
       };
       image.onerror = () => {
+        for (const candidate of urlsOf(file)) {
+          if (!tried.has(candidate) && !rest.includes(candidate)) rest.push(candidate);
+        }
         const next = rest.shift();
         if (next) attempt(next);
         else settle("failed");
@@ -547,6 +561,8 @@ interface ShotsLoad {
   pending: boolean;
   /** How far open the Duo shown rests, 0 shut or 1 open, or null where none is shown in its bezels. */
   rest: number | null;
+  /** Addresses tried for the first frame when this load began, so a later base URL can retry a failed load. */
+  tried: Set<string>;
 }
 
 let shotsLoad: ShotsLoad | null = null;
@@ -556,13 +572,18 @@ export const SHOTS_KEPT = 4000;
 
 /**
  * Load every frame of the Duo's fold and its half that stays, once, so they
- * are in the browser when a fold wants them. Where one fails, a fold turns
- * copies of the bezels for good.
+ * are in the browser when a fold wants them. Retries if a failed load later
+ * gains a new address (e.g. once the extension base URL arrives).
  */
 export function loadFoldShots(): void {
   // Nothing to load or draw them with: try again later.
-  if (shotsLoad || !DUO_FOLD || typeof Image === "undefined" || typeof createImageBitmap !== "function") return;
+  if (!DUO_FOLD || typeof Image === "undefined" || typeof createImageBitmap !== "function") return;
   const files = [...DUO_FOLD.frames.map((shot) => shot.file), ...DUO_FOLD.stills.map((still) => still.file)];
+  const first = files[0];
+  if (shotsLoad?.state === "failed" && first && urlsOf(first).some((url) => !shotsLoad?.tried.has(url))) {
+    shotsLoad = null;
+  }
+  if (shotsLoad) return;
   const started: ShotsLoad = {
     state: "loading",
     images: [],
@@ -573,6 +594,7 @@ export function loadFoldShots(): void {
     held: false,
     pending: false,
     rest: null,
+    tried: new Set(first ? urlsOf(first) : []),
   };
   shotsLoad = started;
   loadAll(files).then(

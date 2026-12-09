@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { bezelFiles, bezelUrlsModule, FOLD_FOLDER, foldShotsIn, foldShotsOf } from "../scripts/bezelurls";
 import { BEZELS, type Bezel, bezelMock, bezelUrl, densityOf, loadAll, loadBezel } from "../src/engine/bezels";
-import { DUO_FOLD } from "../src/engine/bezelurls";
+import { BEZEL_URLS, DUO_FOLD } from "../src/engine/bezelurls";
 import { SCREENS, screenOf, turn } from "../src/engine/devices";
 import { mockOf, placeIn } from "../src/engine/mock";
 import { fit, STRIP } from "../src/engine/width";
@@ -381,6 +381,46 @@ describe("loadBezel", () => {
     expect(bezelUrl("iphone-17-pro.webp")).toBeNull();
     fakeImage(() => true);
     expect(loadBezel("iphone-17-pro.webp", () => told++)).toBe("failed");
+  });
+
+  test("retries a failed load once a new base address becomes available (extension base URL race)", async () => {
+    const file = "galaxy-z-flip-8-closed.webp";
+    const original = BEZEL_URLS[file];
+    let extBase: string | null = null;
+    BEZEL_URLS[file] = () => {
+      if (!extBase) throw new TypeError("Invalid URL");
+      return new URL(`./bezels/${file}`, extBase).href;
+    };
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      value: { href: "https://caffeinagent.com/" },
+    });
+    const asked: string[] = [];
+    fakeImage((src) => {
+      asked.push(src);
+      return src.startsWith("chrome-extension://");
+    });
+    try {
+      let told = 0;
+      expect(loadBezel(file, () => told++)).toBe("loading");
+      await Bun.sleep(0);
+      expect(told).toBe(1);
+      expect(loadBezel(file, () => told++)).toBe("failed");
+      expect(bezelUrl(file)).toBeNull();
+      // Extension bridge delivers base URL after initial mount.
+      extBase = "chrome-extension://knobs-test/";
+      expect(loadBezel(file, () => told++)).toBe("loading");
+      await Bun.sleep(0);
+      expect(told).toBe(2);
+      expect(loadBezel(file, () => told++)).toBe("ready");
+      expect(bezelUrl(file)).toBe("chrome-extension://knobs-test/bezels/galaxy-z-flip-8-closed.webp");
+      expect(asked).toEqual([
+        "https://caffeinagent.com/node_modules/@vinena/knobs/dist/bezels/galaxy-z-flip-8-closed.webp",
+        "chrome-extension://knobs-test/bezels/galaxy-z-flip-8-closed.webp",
+      ]);
+    } finally {
+      if (original) BEZEL_URLS[file] = original;
+    }
   });
 });
 

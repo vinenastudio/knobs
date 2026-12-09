@@ -602,6 +602,7 @@ function onMessage(event: Event) {
       setSystemMedia(message.system);
     }
     // Where devknobs finds its device images: the build reads `import.meta.url` from here.
+    const prevBase = Reflect.get(globalThis, 'devknobsExtensionBase');
     Object.defineProperty(globalThis, 'devknobsExtensionBase', {
       configurable: true,
       value: message.base,
@@ -612,6 +613,8 @@ function onMessage(event: Event) {
     synced = true;
     if (!sameState(message.state, knobs)) {
       setState(patchOf(message.state));
+    } else if (prevBase !== message.base && message.base && getState().device !== 'none') {
+      setState({});
     }
     // The viewport is the page's, so a tab that has another one hears the page's
     // as it loads. Not after a refusal, which would only be refused again.
