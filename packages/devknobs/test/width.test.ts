@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { SCREENS, turn } from "../src/engine/devices";
 import { type ColumnEdge, DOCK_WIDTH, setDockWidth, watchColumn } from "../src/engine/dock";
 import { FOLD_TIME } from "../src/engine/fold";
+import { letGo, moveHinge, takeHinge } from "../src/engine/foldhand";
 import * as frameModule from "../src/engine/frame";
 import { UNFRAMED } from "../src/engine/frame";
 import type { FrameRefusal } from "../src/engine/native";
@@ -1948,6 +1949,96 @@ describe("a foldable folding", () => {
     apply(OPEN);
     expect(byClass("fold")).toBeUndefined();
     expect(Reflect.get(frameElement().style, "width")).toBe("951px");
+  });
+
+  test("keeps the ruler readout synced with committed posture during slider scrub, half-open rest, unfold, and fold, and hides the veil at rest", () => {
+    const captionText = () => String(Reflect.get(byClass("size")?.children[0] ?? {}, "textContent") ?? "");
+    const FLIP_CLOSED = merge(DEFAULT_STATE, {
+      device: "galaxy-z-flip-8",
+      posture: "closed",
+      orientation: "portrait",
+      mock: true,
+      browser: "off",
+      dpr: "system",
+    });
+    const FLIP_OPEN = merge(FLIP_CLOSED, { posture: "open" });
+    apply(FLIP_CLOSED);
+    expect(captionText()).toBe("Galaxy Z Flip 8 (closed) · 422 × 466");
+    expect(Reflect.get(byClass("veil") ?? {}, "hidden")).toBe(true);
+    expect(Reflect.get(byClass("veil") ?? {}, "className")).toBe("veil");
+    reduce = false;
+    // Dragging the slider past HAND_OVER and releasing at 0.333 never switches the ruler to "(open)" while committed state is still closed.
+    expect(takeHinge(FLIP_CLOSED)).toBe(true);
+    expect(moveHinge(0.5)).toBe(true);
+    for (let now = 0; now < 300; now += 16) {
+      for (const callback of frames.splice(0)) callback(now);
+      expect(captionText()).toBe("Galaxy Z Flip 8 (closed) · 422 × 466");
+    }
+    expect(letGo(0.333)).toBe(true);
+    for (let now = 300; now < 700; now += 16) {
+      for (const callback of frames.splice(0)) callback(now);
+      expect(captionText()).toBe("Galaxy Z Flip 8 (closed) · 422 × 466");
+    }
+    // Committing unfold immediately updates the ruler to "(open)" and keeps it there through landing.
+    apply(FLIP_OPEN);
+    expect(captionText()).toBe("Galaxy Z Flip 8 (open) · 412 × 960");
+    for (let now = 700; now <= 2000 && byClass("fold"); now += 16) {
+      for (const callback of frames.splice(0)) callback(now);
+      expect(captionText()).toBe("Galaxy Z Flip 8 (open) · 412 × 960");
+    }
+    expect(byClass("fold")).toBeUndefined();
+    expect(Reflect.get(frameElement().style, "width")).toBe("412px");
+    expect(Reflect.get(frameElement().style, "height")).toBe("960px");
+    expect(captionText()).toBe("Galaxy Z Flip 8 (open) · 412 × 960");
+    // Folding back immediately updates the ruler to "(closed)" and lands cleanly with the veil hidden.
+    apply(FLIP_CLOSED);
+    expect(captionText()).toBe("Galaxy Z Flip 8 (closed) · 422 × 466");
+    for (let now = 0; now <= 2000 && byClass("fold"); now += 16) {
+      for (const callback of frames.splice(0)) callback(now);
+      expect(captionText()).toBe("Galaxy Z Flip 8 (closed) · 422 × 466");
+    }
+    expect(byClass("fold")).toBeUndefined();
+    expect(Reflect.get(frameElement().style, "width")).toBe("422px");
+    expect(Reflect.get(frameElement().style, "height")).toBe("466px");
+    expect(Reflect.get(byClass("veil") ?? {}, "hidden")).toBe(true);
+    expect(Reflect.get(byClass("veil") ?? {}, "className")).toBe("veil");
+  });
+
+  test("renders exact viewport dimensions, synced ruler labels, and screen clipping across all foldables, postures, and rotations", () => {
+    const captionText = () => String(Reflect.get(byClass("size")?.children[0] ?? {}, "textContent") ?? "");
+    const CASES = [
+      { device: "galaxy-z-flip-8", name: "Galaxy Z Flip 8", closed: [422, 466], open: [412, 960] },
+      { device: "galaxy-z-fold-7", name: "Galaxy Z Fold 7", closed: [412, 960], open: [875, 971] },
+      { device: "galaxy-z-fold-8", name: "Galaxy Z Fold 8", closed: [476, 752], open: [732, 980] },
+      { device: "iphone-duo", name: "iPhone Duo", closed: [466, 678], open: [669, 951] },
+    ] as const;
+    for (const item of CASES) {
+      for (const posture of ["closed", "open"] as const) {
+        for (const orientation of ["portrait", "landscape"] as const) {
+          const base = item[posture];
+          const [w, h] = orientation === "portrait" ? base : [base[1], base[0]];
+          const state = merge(DEFAULT_STATE, {
+            device: item.device,
+            posture,
+            orientation,
+            mock: true,
+            browser: "off",
+            dpr: "system",
+          });
+          apply(state);
+          expect(Reflect.get(frameElement().style, "width")).toBe(`${w}px`);
+          expect(Reflect.get(frameElement().style, "height")).toBe(`${h}px`);
+          expect(captionText()).toBe(`${item.name} (${posture}) · ${w} × ${h}`);
+          // Screen area is clipped to the bezel's rounded corners so page content cannot overflow outside the frame.
+          const pageClip = String(Reflect.get(byClass("page")?.style ?? {}, "clipPath") ?? "");
+          const glassRadius = String(Reflect.get(byClass("glass")?.style ?? {}, "borderRadius") ?? "");
+          expect(pageClip).toStartWith("inset(0 round ");
+          expect(glassRadius.split(" ")).toHaveLength(4);
+          expect(Reflect.get(byClass("veil") ?? {}, "hidden")).toBe(true);
+          reset();
+        }
+      }
+    }
   });
 });
 

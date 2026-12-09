@@ -34,18 +34,20 @@ import { BLEED, pick, pose, type Shots, shotsOf } from "./foldframes";
 import {
   ANTENNA,
   lipped,
-  matrix3d,
+  mat4Point,
   type Outline,
   outlineClip,
   outlineOf,
   outlineWithin,
   type Slab,
   slabAt,
+  slabMatrix,
+  slabPoint,
   slabWalls,
+  type Vec3,
   type Wall,
   WALL_OVERLAP,
   wallLight,
-  wallMatrix,
   wallShine,
 } from "./foldslab";
 import {
@@ -147,14 +149,15 @@ interface Leaf extends Panel {
   pivot: Point;
 }
 
-/** A piece of the side wall of the half that turns: its box, as big as it is drawn, its metal, and the glint last drawn over it. */
-interface Piece {
-  node: HTMLElement;
-  box: { width: number; height: number };
-  metal: string;
-  glint: string;
-  /** Where it lies on the solid as laid out: where the Duo's stays. */
-  wall: Wall;
+/** The side wall of the half that turns, drawn onto one 2D canvas under both faces. */
+interface WallCanvas {
+  canvas: HTMLCanvasElement;
+  pen: CanvasRenderingContext2D | null;
+  box: Rect;
+  density: number;
+  /** The Duo's fixed wall pieces, or null where the solid's outline interpolates with the hinge. */
+  fixed: Wall[] | null;
+  finish: Finish;
 }
 
 /** How far past a body's straight sides and free edge its cut goes, in css px, for its buttons, which stand out of it no more. */
@@ -171,7 +174,7 @@ interface Copies {
   inner: Leaf;
   outer: Leaf;
   walls: HTMLElement;
-  pieces: Piece[];
+  wall: WallCanvas;
   outlines: Outlines;
   /** Does it run Apple's Wipe, as the iPhone Duo does, or turn its page with it, crisp? */
   wipe: boolean;
@@ -263,6 +266,13 @@ interface Going {
 }
 
 let fold: Going | null = null;
+/** The knobs the readout should show while a fold temporarily draws another posture for compositing. */
+let readoutValue: ViewportValue | null = null;
+
+/** The knobs the top readout should reflect while a fold is running, or null at rest. */
+export function foldLabel(): ViewportValue | null {
+  return readoutValue ?? (fold ? fold.values[fold.home] : null);
+}
 
 /** Why the page is laid over itself in layers on the copies of the half that turns: the Duo's frames are not in, or it is no fold of theirs. */
 const COPIES_WAIT = "the Duo's fold frames are not in yet, so copies of the half turn, and WebGL2 draws only under the frames";
@@ -366,7 +376,7 @@ function leafOf(side: Face, picture: Picture, turning: Turning, across: boolean,
   const opening = placeAt(div(""), rect);
   const dark = div("");
   dark.style.position = "absolute";
-  dark.style.inset = "-100%";
+  dark.style.inset = wipe ? "-100%" : "0";
   dark.style.background = "#000";
   // Rounded as the screen is, so the pictures, the bars and the rim are too.
   const stage = placeAt(div(""), { ...whole, x: whole.x - rect.x, y: whole.y - rect.y });
@@ -443,46 +453,60 @@ function outlinesOf(layout: FoldLayout, open: Face, closed: Face): Outlines {
 /** A frame's metal where a device does not say: graphite. */
 const METAL: readonly [number, number, number] = [72, 72, 78];
 
-/**
- * The frame's metal across the wall, `height` css px, from the open face's
- * rim to the folded face's, in the device's `tone`: at each rim a bright
- * chamfer where the glass meets the frame, a dark line under it, then
- * brushed aluminum, a little lighter toward the middle, with fine lines
- * along the frame. An antenna's break, `antenna`, is a matte line across
- * it. The lamp's glint goes over it, and its light on top, each frame.
- */
-function metalOf(height: number, tone: readonly [number, number, number], antenna: boolean): string {
-  const px = (at: number) => `${Math.round(Math.min(at, height / 2) * 100) / 100}px`;
-  const back = (at: number) => `calc(100% - ${px(at)})`;
-  const shade = (by: number) => `rgb(${tone.map((value) => Math.round(Math.min(255, value * by))).join(", ")})`;
-  const across = `linear-gradient(to bottom, ${shade(1.9)} 0, ${shade(1.25)} ${px(0.5)}, ${shade(0.5)} ${px(1.1)}, ${shade(1.05)} ${px(2)}, ${shade(0.92)} 24%, ${shade(1.12)} 44%, ${shade(1.02)} 58%, ${shade(0.86)} 78%, ${shade(1.05)} ${back(2)}, ${shade(0.5)} ${back(1.1)}, ${shade(1.25)} ${back(0.5)}, ${shade(1.9)} 100%)`;
-  const brushed = "repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 0, rgba(255, 255, 255, 0.04) 0.5px, rgba(0, 0, 0, 0.05) 0.5px, rgba(0, 0, 0, 0.05) 1.25px)";
-  const layers = [brushed, across];
-  if (antenna) {
-    const matte = `rgba(${tone.map((value) => Math.round(value * 0.55)).join(", ")}, 0.92)`;
-    layers.unshift(`linear-gradient(to right, transparent calc(50% - 0.8px), ${matte} calc(50% - 0.8px), ${matte} calc(50% + 0.8px), transparent calc(50% + 0.8px))`);
+/** Largest canvas dimension for the projected side wall, in device px. */
+const WALL_MAX_PX = 2048;
+
+/** Padding around the projected wall bounds, in css px. */
+const WALL_PAD = 16;
+
+function add3(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+}
+
+function rgbLit(tone: readonly [number, number, number], by: number, lit: number): string {
+  const c = (value: number) => Math.max(0, Math.min(255, Math.round(value * by * lit)));
+  return `rgb(${c(tone[0])}, ${c(tone[1])}, ${c(tone[2])})`;
+}
+
+/** Bounding box in `place`'s css px that covers the turning wall across all angles 0..180. */
+function wallBounds(layout: FoldLayout, outlines: Outlines): Rect {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const half = layout.thickness / 2;
+  const corners: [number, number][] = [];
+  for (const outline of [outlines.inner, outlines.outer]) {
+    corners.push([0, outline.from], [0, outline.to], [outline.reach, outline.from], [outline.reach, outline.to]);
   }
-  return layers.join(", ");
-}
-
-/** The lamp's glint across a piece of wall, `shine` as `wallShine` has it, as a background over its metal, or none where it is too faint to see. */
-function glintOf(shine: { at: number; strength: number }): string | null {
-  if (shine.strength < 0.01) return null;
-  const at = shine.at * 100;
-  const spread = 16;
-  const stop = (value: number) => `${Math.round(value * 100) / 100}%`;
-  const bright = Math.round(shine.strength * 0.6 * 1000) / 1000;
-  return `linear-gradient(to bottom, rgba(255, 255, 255, 0) ${stop(at - spread)}, rgba(255, 255, 255, ${bright}) ${stop(at)}, rgba(255, 255, 255, 0) ${stop(at + spread)})`;
+  for (const degrees of [0, 30, 60, 90, 120, 150, 180]) {
+    const matrix = slabMatrix(layout, degrees);
+    for (const pair of corners) {
+      for (const z of [half, -half]) {
+        const pt = mat4Point(matrix, slabPoint(pair, z, layout.across));
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+        if (pt.x < minX) minX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y > maxY) maxY = pt.y;
+      }
+    }
+  }
+  if (!Number.isFinite(minX)) return { x: 0, y: 0, width: Math.max(1, layout.open.width), height: Math.max(1, layout.open.height) };
+  return {
+    x: Math.floor(minX - WALL_PAD),
+    y: Math.floor(minY - WALL_PAD),
+    width: Math.max(1, Math.ceil(maxX - minX + 2 * WALL_PAD)),
+    height: Math.max(1, Math.ceil(maxY - minY + 2 * WALL_PAD)),
+  };
 }
 
 /**
- * The side wall of the half that turns, as the pieces `slabWalls` lays out
- * straight across the thickness round the faces' outlines: each a box whose
- * front alone shows, so only the side that faces the viewer is drawn. They
- * are laid out once; each frame only their transforms, light and glint
- * change, as `raise` sets them.
+ * The side wall of the half that turns, drawn onto a single 2D canvas under
+ * both faces instead of 140 3D-filtered DOM layers, so Chromium's compositor
+ * never allocates per-strip filter render passes or drops tiles mid-fold.
  */
-function wallsOf(layout: FoldLayout, outlines: Outlines, finish: Finish): { walls: HTMLElement; pieces: Piece[] } {
+function wallsOf(layout: FoldLayout, outlines: Outlines, finish: Finish): { walls: HTMLElement; wall: WallCanvas } {
   const { across, thickness } = layout;
   const walls = div("");
   walls.style.position = "absolute";
@@ -490,33 +514,70 @@ function wallsOf(layout: FoldLayout, outlines: Outlines, finish: Finish): { wall
   walls.style.top = "0";
   // Under the copies of both faces, so the rim of each lies over the wall where they meet.
   walls.style.zIndex = "-1";
+  const box = wallBounds(layout, outlines);
+  const dpr = typeof window !== "undefined" && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 1;
+  const density = Math.min(2, Math.max(1, dpr), WALL_MAX_PX / Math.max(1, box.width, box.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(box.width * density));
+  canvas.height = Math.max(1, Math.round(box.height * density));
+  placeAt(canvas, box);
+  canvas.style.display = "block";
+  walls.append(canvas);
+  const raw = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+  const pen = raw && typeof raw.moveTo === "function" && typeof raw.createLinearGradient === "function" ? raw : null;
   // The Duo's wall stays round the outline inside both its faces, its metal plain satin, as Apple's case is drawn.
   const duo = finish.wipe ? outlineWithin(outlines.inner, outlines.outer) : null;
-  const { outline } = duo ? { outline: duo } : slabAt(outlines.inner, outlines.outer, 90);
-  const laid = slabWalls(outline, outline, thickness, across).filter((wall) => !duo || wall.width - 2 * WALL_OVERLAP >= 1e-6);
-  const pieces = laid.map((wall, index) => {
-    const node = div("");
-    node.style.position = "absolute";
-    node.style.left = "0";
-    node.style.top = "0";
-    const box = duo ? { width: wall.width, height: wall.height } : { width: Math.max(1, wall.width), height: Math.max(1, wall.height) };
-    node.style.width = `${box.width}px`;
-    node.style.height = `${box.height}px`;
-    node.style.transformOrigin = "0 0";
-    node.style.backfaceVisibility = "hidden";
-    const metal = duo ? satinOf(box.height) : metalOf(box.height, finish.metal, ANTENNA.includes(index));
-    node.style.background = metal;
-    walls.append(node);
-    return { node, box, metal, glint: "", wall };
-  });
-  return { walls, pieces };
+  const fixed = duo
+    ? slabWalls(duo, duo, thickness, across).filter((piece) => piece.width - 2 * WALL_OVERLAP >= 1e-6)
+    : null;
+  return { walls, wall: { canvas, pen, box, density, fixed, finish } };
 }
 
-/** The Duo's side, across the wall from the open face to the folded one: a thin bright chamfer at each rim and satin between, graphite. The light on it comes on top. */
-function satinOf(height: number): string {
-  const rim = (at: number) => `${Math.round(Math.min(at, height / 2) * 100) / 100}px`;
-  const back = (at: number) => `calc(100% - ${rim(at)})`;
-  return `linear-gradient(to bottom, #7a7a82 0, #4c4c53 ${rim(0.8)}, #2c2d31 ${rim(2.2)}, #36373c 40%, #303136 62%, #2c2d31 ${back(2.2)}, #4c4c53 ${back(0.8)}, #7a7a82 100%)`;
+/** Metallic or satin gradient across a wall strip's thickness, lit by `lit`. */
+function wallFill(
+  pen: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  height: number,
+  tone: readonly [number, number, number],
+  lit: number,
+  satin: boolean,
+): CanvasGradient | string {
+  const span = Math.hypot(x1 - x0, y1 - y0);
+  if (!(span > 0.05) || !Number.isFinite(span)) return satin ? rgbLit([50, 51, 56], 1, lit) : rgbLit(tone, 1, lit);
+  const grad = pen.createLinearGradient(x0, y0, x1, y1);
+  const at = (px: number) => Math.max(0, Math.min(0.49, px / Math.max(1, height)));
+  if (satin) {
+    const r0 = at(0.8);
+    const r1 = at(2.2);
+    grad.addColorStop(0, rgbLit([122, 122, 130], 1, lit));
+    grad.addColorStop(r0, rgbLit([76, 76, 83], 1, lit));
+    grad.addColorStop(r1, rgbLit([44, 45, 49], 1, lit));
+    grad.addColorStop(0.4, rgbLit([54, 55, 60], 1, lit));
+    grad.addColorStop(0.62, rgbLit([48, 49, 54], 1, lit));
+    grad.addColorStop(1 - r1, rgbLit([44, 45, 49], 1, lit));
+    grad.addColorStop(1 - r0, rgbLit([76, 76, 83], 1, lit));
+    grad.addColorStop(1, rgbLit([122, 122, 130], 1, lit));
+    return grad;
+  }
+  const p0 = at(0.5);
+  const p1 = at(1.1);
+  const p2 = at(2);
+  grad.addColorStop(0, rgbLit(tone, 1.9, lit));
+  grad.addColorStop(p0, rgbLit(tone, 1.25, lit));
+  grad.addColorStop(p1, rgbLit(tone, 0.5, lit));
+  grad.addColorStop(p2, rgbLit(tone, 1.05, lit));
+  grad.addColorStop(0.24, rgbLit(tone, 0.92, lit));
+  grad.addColorStop(0.44, rgbLit(tone, 1.12, lit));
+  grad.addColorStop(0.58, rgbLit(tone, 1.02, lit));
+  grad.addColorStop(0.78, rgbLit(tone, 0.86, lit));
+  grad.addColorStop(1 - p2, rgbLit(tone, 1.05, lit));
+  grad.addColorStop(1 - p1, rgbLit(tone, 0.5, lit));
+  grad.addColorStop(1 - p0, rgbLit(tone, 1.25, lit));
+  grad.addColorStop(1, rgbLit(tone, 1.9, lit));
+  return grad;
 }
 
 /**
@@ -535,7 +596,7 @@ function copiesOf(layout: FoldLayout, open: Face, closed: Face, pictures: Pictur
   const inner = leafOf(open, pictures.open, sides.inner, across, finish.wipe);
   const outer = leafOf(closed, pictures.closed, sides.outer, across, finish.wipe);
   const outlines = outlinesOf(layout, open, closed);
-  const { walls, pieces } = wallsOf(layout, outlines, finish);
+  const { walls, wall } = wallsOf(layout, outlines, finish);
   // The Duo's copies stand in for its frames, cut at the hinge only, as Apple's case is drawn; the others are cut to the solid's outline as they turn.
   inner.node.style.clipPath = finish.wipe ? layout.clip : outlineClip(outlines.inner, pivots.inner, across, "inner", 1, undefined, BUTTON_ROOM);
   inner.veil.style.clipPath = layout.clip;
@@ -552,12 +613,12 @@ function copiesOf(layout: FoldLayout, open: Face, closed: Face, pictures: Pictur
     for (const leaf of [inner, outer]) leaf.window.style.clipPath = `path("${roundedPath({ ...leaf.rect, x: 0, y: 0 }, leaf.radii, (point) => point)}")`;
   }
   const { rect: whole } = screenOf(open);
-  const far = 1e5;
+  const pad = UNDER + 4;
   const short = (value: number) => Math.round((value + 1) * 100) / 100;
   inner.screen.style.clipPath = layout.across
-    ? `inset(${-far}px ${short(whole.x + whole.width - layout.hinge)}px ${-far}px ${-far}px)`
-    : `inset(${short(layout.hinge - whole.y)}px ${-far}px ${-far}px ${-far}px)`;
-  return { inner, outer, walls, pieces, outlines, wipe: finish.wipe };
+    ? `inset(${-pad}px ${short(whole.x + whole.width - layout.hinge)}px ${-pad}px ${-pad}px)`
+    : `inset(${short(layout.hinge - whole.y)}px ${-pad}px ${-pad}px ${-pad}px)`;
+  return { inner, outer, walls, wall, outlines, wipe: finish.wipe };
 }
 
 /**
@@ -606,9 +667,14 @@ function measure(scene: FoldScene, posture: PostureValue): Unit {
 
 /** Draw the frame's own device in a posture, in the middle of a fold, which holds any draw off otherwise. */
 function redraw(going: Going, posture: PostureValue): void {
+  readoutValue = going.values[going.home];
   fold = null;
-  going.draw(going.values[posture]);
-  fold = going;
+  try {
+    going.draw(going.values[posture]);
+  } finally {
+    fold = going;
+    readoutValue = null;
+  }
   going.unit = measure(going.scene, posture);
   // The folded body is the frame's own only for the last of the way shut, where its picture has all but gone.
   going.fresh = posture === "open" ? 0 : null;
@@ -691,16 +757,18 @@ function stand(
   transform: string | null,
   open: number,
   shown: number,
-  fit: { stretch: Stretch; cut: string } | null,
+  stretch: Stretch | null,
 ): void {
   const parts = [leaf.node, leaf.window, leaf.veil];
   for (const part of parts) part.style.visibility = transform ? "" : "hidden";
   if (!transform) return;
-  if (fit) leaf.node.style.clipPath = fit.cut;
   const { rect, pivot } = leaf;
   const { across, depth, thickness, onFace } = layout;
   // Its window and veil are inside the body with no Wipe, so they turn with it.
-  leaf.node.style.transform = fit ? `${transform} ${stretchCss(fit.stretch, across)}` : transform;
+  // Each body's outline clip stays static once built: mutating a polygon clip-path
+  // per frame on a 3D perspective layer drops Chromium GPU compositor tiles, and
+  // stretching the static clip aligns its straight edges and free edge with the slab.
+  leaf.node.style.transform = stretch ? `${transform} ${stretchCss(stretch, across)}` : transform;
   if (leaf.wipe) leaf.veil.style.transform = transform;
   // Its dark, magenta where a hand looks for what draws a line.
   const back = typeof DEVKNOBS_TUNE === "undefined" || DEVKNOBS_TUNE ? backColor() : "#000";
@@ -721,38 +789,100 @@ function stand(
     light(leaf, open, 1, seenShare(rect, pivot, frame.degrees, across, depth, thickness, UNSTRETCHED, onFace));
   }
   // Its body stays whole, so nothing behind the device shows through it.
+  // With no Wipe, `window` already paints an opaque screen backing; fading `screen` behind it double-darkens the handover.
   const fade = shown < 1 ? String(shown) : "";
-  leaf.screen.style.opacity = fade;
+  leaf.screen.style.opacity = !leaf.wipe && shown < 1 ? "0" : fade;
   leaf.window.style.opacity = fade;
   leaf.veil.style.opacity = fade;
 }
 
 /**
- * Turn the side wall of the half that turns with the hinge `open` of the way
- * open, as its faces turn, round the solid's outline `slab` has then, which
- * both faces are stretched and cut to, so all three meet on it exactly: each
- * piece lit as it faces now, its glint rolled across it, laid out turned half
- * round where `over`. The Duo's, with no `slab`, stays as laid out, lit and
- * with no glint. None of it shows lying flat, open or shut.
+ * Draw the side wall of the half that turns onto its single 2D canvas with the
+ * hinge `open` of the way open, round the solid's outline `slab` has then:
+ * each front-facing piece lit as it faces now, its glint rolled across it,
+ * laid out turned half round where `over`. None of it shows lying flat.
  */
 function raise(copies: Copies, layout: FoldLayout, open: number, over: boolean, slab: Slab | null): void {
   const flat = open <= 0 || open >= 1;
   copies.walls.style.visibility = flat ? "hidden" : "";
   if (flat) return;
+  const { pen, box, density, fixed, finish } = copies.wall;
+  if (!pen) return;
   const degrees = 180 * (1 - open);
-  const laid = slab ? slabWalls(slab.outline, slab.outline, layout.thickness, layout.across) : copies.pieces.map((piece) => piece.wall);
-  copies.pieces.forEach((piece, index) => {
-    const wall = laid[index];
-    if (!wall) return;
-    const { node } = piece;
-    // Ours reach a px under each face, so no hairline shows where a face meets it; the Duo's stay as they were.
-    node.style.transform = matrix3d(wallMatrix(layout, slab ? lipped(wall, 1, degrees < 90 ? "inner" : "outer") : wall, degrees, piece.box));
-    node.style.filter = `brightness(${wallLight(layout, wall, degrees, over)})`;
+  const laid = slab ? slabWalls(slab.outline, slab.outline, layout.thickness, layout.across) : (fixed ?? []);
+  const matrix = slabMatrix(layout, degrees);
+  pen.setTransform(density, 0, 0, density, -box.x * density, -box.y * density);
+  pen.clearRect(box.x, box.y, box.width, box.height);
+  const rim = degrees < 90 ? "inner" : "outer";
+  laid.forEach((piece, index) => {
+    const drawn = slab ? lipped(piece, 1, rim) : piece;
+    if (drawn.width <= 1e-6 || drawn.height <= 1e-6) return;
+    const p0 = drawn.origin;
+    const p1 = add3(p0, drawn.along);
+    const q1 = add3(p1, drawn.down);
+    const q0 = add3(p0, drawn.down);
+    const a = mat4Point(matrix, p0);
+    const b = mat4Point(matrix, p1);
+    const c = mat4Point(matrix, q1);
+    const d = mat4Point(matrix, q0);
+    if (![a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y].every(Number.isFinite)) return;
+    // Front-facing check matching css `backface-visibility: hidden` (positive shoelace area).
+    const area = a.x * b.y - b.x * a.y + b.x * c.y - c.x * b.y + c.x * d.y - d.x * c.y + d.x * a.y - a.x * d.y;
+    if (area <= 0) return;
+    const lit = wallLight(layout, piece, degrees, over);
+    const mx0 = (a.x + b.x) / 2;
+    const my0 = (a.y + b.y) / 2;
+    const mx1 = (d.x + c.x) / 2;
+    const my1 = (d.y + c.y) / 2;
+    pen.beginPath();
+    pen.moveTo(a.x, a.y);
+    pen.lineTo(b.x, b.y);
+    pen.lineTo(c.x, c.y);
+    pen.lineTo(d.x, d.y);
+    pen.closePath();
+    pen.fillStyle = wallFill(pen, mx0, my0, mx1, my1, drawn.height, finish.metal, lit, !slab);
+    pen.fill();
     if (!slab) return;
-    const glint = glintOf(wallShine(layout, wall, degrees, over)) ?? "";
-    if (glint === piece.glint) return;
-    piece.glint = glint;
-    node.style.background = glint ? `${glint}, ${piece.metal}` : piece.metal;
+    if (ANTENNA.includes(index)) {
+      const half = Math.min(0.45, 0.8 / Math.max(1, drawn.width));
+      const t0 = 0.5 - half;
+      const t1 = 0.5 + half;
+      const mix = (u: Point, v: Point, t: number): Point => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t });
+      const a0 = mix(a, b, t0);
+      const a1 = mix(a, b, t1);
+      const d1 = mix(d, c, t1);
+      const d0 = mix(d, c, t0);
+      pen.beginPath();
+      pen.moveTo(a0.x, a0.y);
+      pen.lineTo(a1.x, a1.y);
+      pen.lineTo(d1.x, d1.y);
+      pen.lineTo(d0.x, d0.y);
+      pen.closePath();
+      const tone = finish.metal;
+      const ch = (value: number) => Math.max(0, Math.min(255, Math.round(value * 0.55 * lit)));
+      pen.fillStyle = `rgba(${ch(tone[0])}, ${ch(tone[1])}, ${ch(tone[2])}, 0.92)`;
+      pen.fill();
+    }
+    const shine = wallShine(layout, piece, degrees, over);
+    if (shine.strength >= 0.01 && Math.hypot(mx1 - mx0, my1 - my0) > 0.05) {
+      const spread = 0.16;
+      const s0 = Math.max(0, Math.min(1, shine.at - spread));
+      const s1 = Math.max(0, Math.min(1, shine.at));
+      const s2 = Math.max(0, Math.min(1, shine.at + spread));
+      const bright = Math.round(shine.strength * 0.6 * 1000) / 1000;
+      const glint = pen.createLinearGradient(mx0, my0, mx1, my1);
+      glint.addColorStop(s0, "rgba(255, 255, 255, 0)");
+      glint.addColorStop(s1, `rgba(255, 255, 255, ${bright})`);
+      glint.addColorStop(s2, "rgba(255, 255, 255, 0)");
+      pen.beginPath();
+      pen.moveTo(a.x, a.y);
+      pen.lineTo(b.x, b.y);
+      pen.lineTo(c.x, c.y);
+      pen.lineTo(d.x, d.y);
+      pen.closePath();
+      pen.fillStyle = glint;
+      pen.fill();
+    }
   });
 }
 
@@ -800,11 +930,8 @@ function show(going: Going): void {
     // The Duo's copies stand in for its frames as they were: neither stretched nor cut but at the hinge.
     const slab = turning.wipe ? null : slabAt(inner, outer, 180 * (1 - open));
     raise(turning, layout, open, going.flip !== null, slab);
-    // Each body is cut to the solid's outline as it is stretched, room left for its buttons.
-    const fit = (side: "inner" | "outer") =>
-      slab ? { stretch: slab[side], cut: outlineClip(slab.outline, layout.pivots[side], layout.across, side, 1, slab[side], BUTTON_ROOM) } : null;
-    stand(turning.inner, layout, frame, frame.inner, open, 1 - hand, fit("inner"));
-    stand(turning.outer, layout, frame, frame.outer, open, 1 - hand, fit("outer"));
+    stand(turning.inner, layout, frame, frame.inner, open, 1 - hand, slab ? slab.inner : null);
+    stand(turning.outer, layout, frame, frame.outer, open, 1 - hand, slab ? slab.outer : null);
   }
   // The frame's own device moves with the fold, its folded body onto where it lies shut, and under the frames with them.
   const opened = unit.posture === "open";
@@ -848,15 +975,16 @@ function stillClip(going: Going, shots: Shots | null, inside: boolean, own: numb
   const at = (value: number) => (value * own) / unit.base;
   const under = inside ? 1 + 2 * (shots?.inner.over ?? 0) : 0;
   const hinge = at(layout.hinge + (layout.across ? -under : under));
-  const far = 1e5;
   // Laid out turned over, the device's own is the right way up: its corners half round the open body.
   const { width, height } = layout.open;
+  const pad = Math.max(at(width), at(height), 64);
+  const [minX, maxX, minY, maxY] = [-pad, at(width) + pad, -pad, at(height) + pad];
   const placed = ([px, py]: [number, number]): [number, number] => (going.flip ? [at(width) - px, at(height) - py] : [px, py]);
   const points = (corners: [number, number][]) => `polygon(${corners.map(placed).map(([px, py]) => `${px}px ${py}px`).join(", ")})`;
   if (!shots || going.still < 1) {
     return layout.across
-      ? points([[hinge, -far], [far, -far], [far, far], [hinge, far]])
-      : points([[-far, -far], [far, -far], [far, hinge], [-far, hinge]]);
+      ? points([[hinge, minY], [maxX, minY], [maxX, maxY], [hinge, maxY]])
+      : points([[minX, minY], [maxX, minY], [maxX, hinge], [minX, hinge]]);
   }
   const { inside: screen } = shots;
   const left = at(screen.x - BLEED);
@@ -1096,9 +1224,15 @@ export function foldDevice(
   // its own, as a copy's media queries are decided by the frame's size then.
   const turnPicture = (picture: Picture, size: Room) => (flip ? flipPicture(picture, size) : picture);
   const before = turnPicture(pictureOf(scene.frame, scene.glass, from, now.size, color, copyPage(scene.frame)), now.size);
-  draw(value);
-  const after = turnPicture(pictureOf(scene.frame, scene.glass, value, next.size, color, copyPage(scene.frame)), next.size);
-  draw(from);
+  readoutValue = held ? from : value;
+  let after: Picture;
+  try {
+    draw(value);
+    after = turnPicture(pictureOf(scene.frame, scene.glass, value, next.size, color, copyPage(scene.frame)), next.size);
+    draw(from);
+  } finally {
+    readoutValue = null;
+  }
   const closed = opening ? now : next;
   const open = opening ? next : now;
   const device = deviceOf(from.device);
@@ -1242,6 +1376,7 @@ export function forgetFold(): void {
   }
   window.removeEventListener("resize", settle);
   fold = null;
+  readoutValue = null;
   for (const watcher of Array.from(watchers)) watcher();
   if (typeof DEVKNOBS_TUNE === "undefined" || DEVKNOBS_TUNE) hingeMoved();
   forgetShots();

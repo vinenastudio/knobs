@@ -15,6 +15,7 @@ import {
 } from "../src/engine/fold";
 import {
   finishFold,
+  foldLabel,
   type FoldScene,
   folding,
   foldDevice,
@@ -823,8 +824,10 @@ describe("a Duo folding in its frames", () => {
     const firstWhole = stills.indexOf("");
     expect(firstWhole * 16).toBeGreaterThanOrEqual(SHOTS_FADE - 32);
     // The device shows only its still half while that fades in, then only its screen, under the rendered case.
-    expect(clips.find((clip) => clip !== "")).toContain("100000px");
-    expect(clips[firstWhole + 1]).not.toContain("100000px");
+    const firstClip = clips.find((clip) => clip !== "");
+    expect(firstClip).toMatch(/-\d+px/);
+    expect(firstClip).not.toContain("100000px");
+    expect(clips[firstWhole + 1]).not.toMatch(/-\d+px/);
     // With the open screen's half turning over it, it goes on under that, a px further than its dark stops short of the hinge: twice 4 css px here.
     const xs = (clip: string | undefined) => (clip?.match(/-?\d+(\.\d+)?(?=px \d)/g) ?? []).map(Number);
     const under = (clip: string | undefined) => Math.max(...xs(clip)) - Math.min(...xs(clip)) - 475.5 - BLEED;
@@ -1433,6 +1436,81 @@ describe("a foldable with no Wipe, turning copies of its bezels", () => {
       expect(outer[2].startsWith("polygon(")).toBe(true);
     }
     expect(seen.some((frame) => frame.dimmed)).toBe(false);
+  });
+
+  test("draws the side wall on one canvas, keeps 3D face clip-paths static across frames, bounds clip rects, and avoids double-alpha handover dimming", () => {
+    const innerClips = new Set<string>();
+    const outerClips = new Set<string>();
+    const unitClips: string[] = [];
+    const handoverScreenOpacities: string[] = [];
+    fold(FLIP_SHUT, FLIP_OPEN, scene());
+    const [initInner, initOuter, walls] = placed();
+    // Single canvas for the entire metallic side wall (zero 3D-filtered DOM wall strips).
+    expect(walls?.children).toHaveLength(1);
+    expect(walls?.children[0]?.width).toBeGreaterThan(0);
+    expect(walls?.children[0]?.height).toBeGreaterThan(0);
+    // No 1e5 clip on inner.screen, and dark backing stays inside the screen (not inset: -100%).
+    expect(style(initInner?.children[0], "clipPath")).not.toContain("100000");
+    for (const body of [initInner, initOuter]) {
+      const window = body?.children[1];
+      const dark = window?.children[0];
+      expect(style(dark, "inset")).toBe("0");
+    }
+    play(FOLD_TIME + 100, () => {
+      const [inner, outer] = placed();
+      if (inner) innerClips.add(style(inner, "clipPath"));
+      if (outer) outerClips.add(style(outer, "clipPath"));
+      unitClips.push(style(unit, "clipPath"));
+      for (const body of [inner, outer]) {
+        if (!body || style(body, "visibility") === "hidden") continue;
+        const winOp = style(body.children[1], "opacity");
+        if (winOp !== "" && Number(winOp) > 0 && Number(winOp) < 1) {
+          handoverScreenOpacities.push(style(body.children[0], "opacity"));
+        }
+      }
+    });
+    // Static polygon clip-paths never mutate per frame on the 3D-transformed faces.
+    expect(innerClips.size).toBe(1);
+    expect(outerClips.size).toBe(1);
+    // Still-half clip on scene.unit is bounded (never 100000px).
+    expect(unitClips.some((clip) => clip.startsWith("polygon("))).toBe(true);
+    expect(unitClips.every((clip) => !clip.includes("100000"))).toBe(true);
+    // During handover on non-Wipe foldables, black screen backing stays at opacity 0 so window fade never double-darkens.
+    expect(handoverScreenOpacities.length).toBeGreaterThan(0);
+    expect(handoverScreenOpacities.every((opacity) => opacity === "0")).toBe(true);
+  });
+
+  test("keeps foldLabel synced to the committed posture during slider scrub, half-open rest, unfold, and fold", () => {
+    const labelsDuringDraw: (string | null)[] = [];
+    const trackingDraw = (value: ViewportValue) => {
+      labelsDuringDraw.push(foldLabel()?.posture ?? null);
+      drawn.push(value);
+    };
+    // 1. Held slider scrub from closed past HAND_OVER and released at 0.333 half-open: label stays closed.
+    foldDevice(FLIP_SHUT, FLIP_OPEN, scene(), trackingDraw, true);
+    expect(foldLabel()?.posture).toBe("closed");
+    scrubFold(0.5);
+    play(300);
+    expect(foldLabel()?.posture).toBe("closed");
+    releaseFold(0.333, false);
+    play(400);
+    expect(foldRest()).toBe(0.333);
+    expect(foldLabel()?.posture).toBe("closed");
+    expect(labelsDuringDraw.every((posture) => posture === "closed")).toBe(true);
+    // 2. Committing unfold from half-open switches label immediately to open until landing.
+    labelsDuringDraw.length = 0;
+    foldDevice(FLIP_SHUT, FLIP_OPEN, scene(), trackingDraw, false);
+    expect(foldLabel()?.posture).toBe("open");
+    play(FOLD_TIME + 100);
+    expect(foldLabel()).toBeNull();
+    // 3. Folding back open -> closed sets label immediately to closed throughout the fold.
+    labelsDuringDraw.length = 0;
+    foldDevice(FLIP_OPEN, FLIP_SHUT, scene(), trackingDraw, false);
+    expect(foldLabel()?.posture).toBe("closed");
+    play(200);
+    expect(foldLabel()?.posture).toBe("closed");
+    play(FOLD_TIME + 100);
+    expect(foldLabel()).toBeNull();
   });
 });
 

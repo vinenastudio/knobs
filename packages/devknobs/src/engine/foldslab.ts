@@ -197,6 +197,9 @@ export function unstretchPair([out, along]: Pair, stretch: Stretch): Pair {
  * further, which holds nothing of the body but its buttons, so they stay on
  * it as it turns. Its hinge side goes `past` px past the hinge.
  */
+/** How many segments each rounded corner of a face's css clip path uses: keeps chord error under 0.04 px with far fewer vertices than wall sampling. */
+const CLIP_CORNER = 24;
+
 export function outlineClip(
   outline: Outline,
   pivot: Point,
@@ -208,19 +211,25 @@ export function outlineClip(
 ): string {
   const { reach, from, to, radii } = outline;
   const [first, last] = radii;
-  const round = outlinePoints(outline);
-  const [corner, edge] = [OUTLINE_SIDE, OUTLINE_SIDE + OUTLINE_CORNER];
-  const [back, home] = [edge + OUTLINE_EDGE, edge + OUTLINE_EDGE + OUTLINE_CORNER];
+  const firstArc: Pair[] = [];
+  for (let step = 0; step <= CLIP_CORNER; step++) {
+    const angle = (-Math.PI / 2) * (1 - step / CLIP_CORNER);
+    firstArc.push([reach - first + first * Math.cos(angle), from + first + first * Math.sin(angle)]);
+  }
+  const lastArc: Pair[] = [];
+  for (let step = 0; step <= CLIP_CORNER; step++) {
+    const angle = (Math.PI / 2) * (step / CLIP_CORNER);
+    lastArc.push([reach - last + last * Math.cos(angle), to - last + last * Math.sin(angle)]);
+  }
   const points: Pair[] = [
     [-past * stretch.out, from - room],
-    ...round.slice(0, corner).map(([out]): Pair => [out, from - room]),
-    [reach - first, from - room],
-    ...round.slice(corner, edge),
-    ...round.slice(edge, back).map(([, along]): Pair => [reach + room, along]),
-    [reach + room, to - last],
-    ...round.slice(back, home),
-    [reach - last, to],
-    ...round.slice(home).map(([out]): Pair => [out, to + room]),
+    [0, from - room],
+    ...(room > 0 ? [[reach - first, from - room] as Pair] : []),
+    ...firstArc,
+    ...(room > 0 ? [[reach + room, from + first] as Pair, [reach + room, to - last] as Pair] : []),
+    ...lastArc,
+    ...(room > 0 ? [[reach - last, to + room] as Pair] : []),
+    [0, to + room],
     [-past * stretch.out, to + room],
   ];
   const css = (value: number) => `${Math.round(value * 1000) / 1000}px`;

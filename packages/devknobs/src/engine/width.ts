@@ -33,6 +33,7 @@ import { drawnAt, glideFrame, gliding, landGlide, placeKey } from "./frameglide"
 import {
   finishFold,
   foldableShown,
+  foldLabel,
   type FoldScene,
   folding,
   foldDevice as foldIn,
@@ -468,9 +469,8 @@ function checkZoom(): void {
 }
 
 /** The zoom control: fit and what it comes to, the presets, and a zoom of the wheel's own. */
-function showZoom(place: Fit): void {
+function showZoom(place: Fit, zoom: ZoomValue = current.zoom): void {
   if (!picker) return;
-  const zoom = current.zoom;
   const known = zoom === "fit" || ZOOM_PRESETS.includes(zoom);
   const scales = known ? ZOOM_PRESETS : [...ZOOM_PRESETS, zoom].sort((a, b) => a - b);
   const options: [string, string][] = [
@@ -816,12 +816,46 @@ function resize(): void {
   drawLayout(true);
 }
 
+/**
+ * Draw the top readout and zoom control for `value`, which stays on the
+ * committed posture while a fold swaps the underlying frame for compositing.
+ */
+function showReadout(
+  value: ViewportValue,
+  size: { width: number; height: number },
+  computed?: { place: Fit; page: Rect | null },
+): void {
+  if (!readout || !caption) return;
+  readout.hidden = !hasStrip(value);
+  let place = computed?.place;
+  let page = computed?.page ?? null;
+  if (!place) {
+    const mock = bodyFor(value);
+    place = fit(value, size, {
+      frameZoom: zoomFor(value.dpr),
+      aside: asideOf(value.panel),
+      side: value.panel.side,
+      mock: mock?.inset,
+      ratio: window.devicePixelRatio,
+    });
+    const device = formOf(value.device, value.posture);
+    const layout = device ? layoutOf(device.id, value.browser) : null;
+    const auto = value.bars === "auto";
+    const min = value.bars === "minimized" || (auto && browser?.minimized() === true);
+    const bars = device ? barsOf(device, value.orientation, layout, min, value.edgeToEdge) : null;
+    page = bars && device ? viewportOf(device, value.orientation, layout, min, value.edgeToEdge) : null;
+  }
+  const knobs = { ...value, dpr: zoomWorks ? value.dpr : "system" };
+  caption.textContent = label(place, knobs, page ?? place);
+  showZoom(place, value.zoom);
+  showMat(size);
+}
+
 function drawLayout(refresh: boolean): void {
   if (!frame || !letterbox || !stage || !drawing || !screen || !readout || !caption) return;
   // The window has its own page back: the frame stays as it was until it goes.
   // A device turning is drawn the way it ends up once it is there.
   if (released || turning() || folding()) return;
-  readout.hidden = !hasStrip(current);
   putMat(letterbox, current.mat);
   makeRoom();
   const size = stageSize();
@@ -843,10 +877,8 @@ function drawLayout(refresh: boolean): void {
   const edge = current.edgeToEdge;
   const bars = device ? barsOf(device, current.orientation, layout, min, edge) : null;
   const page = bars && device ? viewportOf(device, current.orientation, layout, min, edge) : null;
-  const knobs = { ...current, dpr: zoomWorks ? current.dpr : "system" };
-  caption.textContent = label(place, knobs, page ?? place);
-  showZoom(place);
-  showMat(size);
+  const shown = foldLabel();
+  showReadout(shown ?? current, size, shown ? undefined : { place, page });
   // A fitted frame never scrolls, so no rounding can bring a scrollbar.
   stage.style.overflow = current.zoom === "fit" ? "hidden" : "";
   frame.style.zoom = place.zoom === 1 ? "" : String(place.zoom);
@@ -1081,7 +1113,10 @@ export function foldDevice(value: ViewportValue, held = false): boolean {
   over = caseOver(shapeOf(current), shapeOf(value), over);
   landGlide();
   touchDot?.rest();
-  return foldIn(current, value, foldScene(), draw, held);
+  const started = foldIn(current, value, foldScene(), draw, held);
+  const shown = foldLabel();
+  if (shown && letterbox && stage) showReadout(shown, stageSize());
+  return started;
 }
 
 /** Hide the window's own page under the frame, its popovers too. */
@@ -1258,6 +1293,7 @@ function open(veiled: number | null, first: boolean): void {
   letterbox.className = "viewport";
   veil = document.createElement("div");
   veil.className = "veil";
+  veil.hidden = veiled === null;
   back = document.createElement("div");
   back.className = "back";
   readout = document.createElement("div");
@@ -1497,6 +1533,8 @@ export function apply(value: ViewportValue): void {
     if (from === shape) {
       // The fold goes on, and the frame takes the other knobs once it is there.
       holdFold(value);
+      const shown = foldLabel();
+      if (shown && letterbox && stage) showReadout(shown, stageSize());
       return;
     }
     if (bends) {
