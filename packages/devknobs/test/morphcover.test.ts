@@ -10,7 +10,7 @@ function node(className: string) {
     { setProperty: (name: string, value: string) => void vars.set(name, value) },
   );
   const animate = () => ({ finished: Promise.resolve(), cancel: () => {} });
-  return { className, style, vars, animate };
+  return { className, hidden: false, style, vars, animate };
 }
 
 const SCREEN: Hole = { x: 100, y: 40, width: 300, height: 600, radius: [8, 58, 58, 8] };
@@ -91,6 +91,24 @@ describe("a device change from one device to another", () => {
     const { value, veil } = scene("dark");
     start(value, "closed");
     expect(veil.className).toBe("veil");
+    expect(veil.hidden).toBe(false);
     expect(veil.style["background"]).toBe("rgb(255, 255, 255)");
+  });
+
+  test("at rest after opening, clears the loading cover and hides the veil behind the mat", async () => {
+    const { value, veil } = scene("dark");
+    openVeiled(value, 0);
+    expect(veil.hidden).toBe(false);
+    start(value, "open");
+    expect(veil.className).toBe("veil loading");
+    expect(veil.hidden).toBe(false);
+    // Advance frames until the morph finishes and lands at rest.
+    for (let t = 0; t <= 2000; t += 16) {
+      for (const cb of frames.splice(0)) cb(t);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(veil.className).toBe("veil");
+    expect(veil.hidden).toBe(true);
   });
 });
