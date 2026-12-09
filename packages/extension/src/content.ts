@@ -16,7 +16,7 @@ import {
   setState,
   setSystemMedia,
 } from '@vinena/knobs';
-import { DEFAULT_STATE, type KnobState, patchOf, sameState } from './knobs.ts';
+import { DEFAULT_STATE, type KnobState, patchOf, sameState, statePatchOnMessage } from './knobs.ts';
 import {
   type Answer,
   type Ask,
@@ -602,6 +602,7 @@ function onMessage(event: Event) {
       setSystemMedia(message.system);
     }
     // Where devknobs finds its device images: the build reads `import.meta.url` from here.
+    const prevBase = Reflect.get(globalThis, 'devknobsExtensionBase');
     Object.defineProperty(globalThis, 'devknobsExtensionBase', {
       configurable: true,
       value: message.base,
@@ -610,8 +611,15 @@ function onMessage(event: Event) {
     setNative(message.native);
     const first = !synced;
     synced = true;
-    if (!sameState(message.state, knobs)) {
-      setState(patchOf(message.state));
+    const patch = statePatchOnMessage(
+      message.state,
+      knobs,
+      prevBase,
+      message.base,
+      getState().device,
+    );
+    if (patch) {
+      setState(patch);
     }
     // The viewport is the page's, so a tab that has another one hears the page's
     // as it loads. Not after a refusal, which would only be refused again.

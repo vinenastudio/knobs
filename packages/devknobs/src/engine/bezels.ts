@@ -458,22 +458,32 @@ export function bezelMock(id: string, orientation: OrientationValue): Mock | nul
 interface Load {
   state: "loading" | "ready" | "failed";
   url: string;
+  tried: Set<string>;
   waiting: Set<() => void>;
 }
 
 const loads = new Map<string, Load>();
 
 /**
- * Load an image, once. `settled` hears when a load that is still under way
- * ends, either way. Failed where there is no image to load, or nothing to
- * load one with.
+ * Load an image, once per reachable address. `settled` hears when a load that
+ * is still under way ends, either way. Failed where there is no image to load,
+ * or nothing to load one with; retries if a new address appears later (e.g.
+ * once the extension base URL arrives).
  */
 export function loadBezel(file: string, settled: () => void): Load["state"] {
   let load = loads.get(file);
+  if (load?.state === "failed") {
+    const tried = load.tried;
+    if (urlsOf(file).some((url) => !tried.has(url))) {
+      loads.delete(file);
+      load = undefined;
+    }
+  }
   if (!load) {
     const [first = "", ...rest] = urlsOf(file);
     if (!first || typeof Image === "undefined") return "failed";
-    const started: Load = { state: "loading", url: first, waiting: new Set() };
+    const tried = new Set<string>();
+    const started: Load = { state: "loading", url: first, tried, waiting: new Set() };
     load = started;
     loads.set(file, started);
     const settle = (state: Load["state"]) => {
@@ -483,12 +493,16 @@ export function loadBezel(file: string, settled: () => void): Load["state"] {
       for (const tell of waiting) tell();
     };
     const attempt = (url: string) => {
+      tried.add(url);
       const image = new Image();
       image.onload = () => {
         started.url = url;
         settle("ready");
       };
       image.onerror = () => {
+        for (const candidate of urlsOf(file)) {
+          if (!tried.has(candidate) && !rest.includes(candidate)) rest.push(candidate);
+        }
         const next = rest.shift();
         if (next) attempt(next);
         else settle("failed");
@@ -556,8 +570,7 @@ export const SHOTS_KEPT = 4000;
 
 /**
  * Load every frame of the Duo's fold and its half that stays, once, so they
- * are in the browser when a fold wants them. Where one fails, a fold turns
- * copies of the bezels for good.
+ * are in the browser when a fold wants them.
  */
 export function loadFoldShots(): void {
   // Nothing to load or draw them with: try again later.
@@ -777,6 +790,22 @@ function loadOther(knobs: BodyKnobs): void {
 }
 
 /**
+ * The body currently available around the frame for `knobs`, with no side
+ * effects: starts no loads and does not touch the fold shots cache. Used when
+ * reading layout geometry alone, such as for the top readout.
+ */
+export function bodyNow(knobs: BodyKnobs): Mock | null {
+  if (!knobs.mock) return null;
+  const id = formId(knobs.device, knobs.posture);
+  const drawn = mockOf(id, knobs.orientation);
+  const bezel = bezelMock(id, knobs.orientation);
+  if (!bezel?.image) return drawn;
+  const state = loads.get(bezel.image.file)?.state;
+  if (state === "ready") return bezel;
+  return state === "loading" && drawn ? placeIn(drawn, bezel) : drawn;
+}
+
+/**
  * The body around the frame: the maker's bezel image where the device has
  * one, and the drawn mock where it has none or the image does not load. While
  * the image loads the drawn mock stands in its room, so the frame never moves
@@ -787,12 +816,8 @@ export function bodyOf(knobs: BodyKnobs, settled: () => void): Mock | null {
     releaseFoldShots();
     return null;
   }
-  const id = formId(knobs.device, knobs.posture);
-  const drawn = mockOf(id, knobs.orientation);
-  const bezel = bezelMock(id, knobs.orientation);
   loadOther(knobs);
-  if (!bezel?.image) return drawn;
-  const state = loadBezel(bezel.image.file, settled);
-  if (state === "ready") return bezel;
-  return state === "loading" && drawn ? placeIn(drawn, bezel) : drawn;
+  const bezel = bezelMock(formId(knobs.device, knobs.posture), knobs.orientation);
+  if (bezel?.image) loadBezel(bezel.image.file, settled);
+  return bodyNow(knobs);
 }

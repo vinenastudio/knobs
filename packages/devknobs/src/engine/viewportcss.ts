@@ -32,6 +32,7 @@ export const VIEWPORT_CSS = `
   position: absolute;
   inset: 0;
 }
+.veil[hidden] { display: none; }
 .back, .splash { background: var(--mat); }
 .splash { pointer-events: none; }
 /* The screen of a page that is loading, blank in the page's color. */

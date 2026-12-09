@@ -1,5 +1,12 @@
 # changelog
 
+## Unreleased
+
+- folding and unfolding Samsung's foldables (Galaxy Z Fold 7, Galaxy Z Fold 8 and Galaxy Z Flip 8) draws the turning half's metallic side wall onto one canvas with a static face clip, so Chromium no longer drops compositor tiles or shows diagonal seams mid-fold, and the handover at open no longer dims the turning screen
+- holding a foldable partway open keeps the top readout on the committed posture and lets the device list and fold slider switch back to it
+- clearing the loading veil behind the mat once a device change finishes leaves no hidden backdrop layer in front of the mat
+- in the Chrome extension, a device whose bezel image ran before the extension's base address arrived retries once it does instead of falling back to the drawn mock
+
 ## 0.7.8
 
 - with the page in knobs' frame (a device, a custom size or a pinned panel), knobs no longer writes `inert` or an inline style on the page's own elements, it hides them with its own stylesheet, so React and other server-rendered pages no longer warn about a hydration mismatch. the frame has no `sandbox` attribute any more, so Chrome no longer warns that it can escape its sandboxing. in browsers with the Navigation API, scripts in the frame still cannot move the page away unless you clicked in it. in browsers without it, nothing stops them

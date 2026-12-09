@@ -134,6 +134,7 @@ export function evenHole(hole: Hole): Hole {
  */
 export function openVeiled(scene: Scene, share: number): void {
   seen = { veil: share, content: 0, hole: scene.fullRect() };
+  scene.veil.hidden = false;
   paintVeil(scene.veil);
   scene.veil.style.opacity = String(share);
   for (const node of scene.content()) node.style.opacity = "0";
@@ -284,6 +285,8 @@ function rest(scene: Scene): void {
   untrack();
   cut = "";
   scene.back.style.clipPath = "";
+  scene.veil.className = "veil";
+  scene.veil.hidden = true;
   scene.veil.style.opacity = "";
   for (const node of scene.content()) node.style.opacity = "";
   clipped = false;
@@ -334,6 +337,7 @@ async function perform(
 
 /** Start a device change from what shows now, toward a frame or none. */
 export function start(scene: Scene, target: "open" | "closed"): void {
+  scene.veil.hidden = false;
   if (!clipped) {
     // From the frame as it stays: the opening is its screen, and nothing changes to see yet.
     seen = { veil: 1, content: 1, hole: evenHole(scene.screenRect()) };

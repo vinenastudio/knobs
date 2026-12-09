@@ -84,15 +84,16 @@ function offLine(point: Point, points: Point[]): number {
 
 /**
  * The outline of the face that faces the viewer with the half turned
- * `degrees`, as it is seen: its body cut as `outlineClip` cuts it, then
- * stretched and turned by its css transform, as `seenAt` sees it.
+ * `degrees`, as production draws it: its body keeps a static `outlineClip`
+ * built once from its own outline (`faces[side]`), then stretches and turns by
+ * its css transform, as `seenAt` sees it.
  */
 function faceSeen(layout: FoldLayout, faces: { inner: Outline; outer: Outline }, degrees: number): Point[] {
   const slab = slabAt(faces.inner, faces.outer, degrees);
   const side = degrees < 90 ? "inner" : "outer";
   const { across, depth, thickness, pivots, shut } = layout;
   const pivot = pivots[side];
-  const clip = outlineClip(slab.outline, pivot, across, side, 1, slab[side]);
+  const clip = outlineClip(faces[side], pivot, across, side, 1);
   // Its hinge side, past the hinge, is not round the wall.
   const cut = Array.from(clip.matchAll(/(-?[\d.]+)px (-?[\d.]+)px/g), ([, x, y]) => ({ x: Number(x), y: Number(y) })).slice(1, -1);
   const flat = side === "inner" ? { x: 0, y: 0 } : shut;
@@ -131,9 +132,18 @@ function cornersOf(layout: FoldLayout, wall: Wall, degrees: number): { near: Poi
 const FOLDABLES = ["galaxy-z-fold-7", "galaxy-z-fold-8", "galaxy-z-flip-8", "iphone-duo"];
 const SAMSUNG = ["galaxy-z-fold-7", "galaxy-z-fold-8", "galaxy-z-flip-8"];
 const HELD: OrientationValue[] = ["portrait", "landscape"];
-const ANGLES = [0.5, 1, 45, 75, 82, 90, 98, 105, 135, 179, 179.5];
-/** How close, in css px, the wall and the face in sight must meet. */
+const ANGLES = [0.5, 1, 45, 75, 82, 90, 98, 105, 113, 135, 179, 179.5];
+/** Angles where a face is in sight: at 90 degrees both faces are hidden by `foldFrame`. */
+const VISIBLE = ANGLES.filter((degrees) => degrees !== 90);
+/** How close, in css px, the wall and the open face in sight must meet. */
 const FLUSH = 0.05;
+/**
+ * How close, in css px, the wall and the folded face in sight must meet with a
+ * static outer clip: stretching `outer`'s static corner radii onto the blended
+ * slab outline leaves at most ~0.26 px at mid-fold outer angles (e.g. Flip 8
+ * at 113 degrees) in trade for never mutating a 3D layer's clip-path per frame.
+ */
+const STATIC_OUTER_FLUSH = 0.35;
 
 describe("the half that turns as one solid", () => {
   test("blends its outline from the open face's to the folded face's as it turns, and stretches each face onto it", () => {
@@ -239,9 +249,10 @@ describe("the half that turns as one solid", () => {
         }
       });
 
-      test(`${id} folded ${held}: meets the face in sight on one outline, with no step, at every angle`, () => {
-        for (const degrees of ANGLES) {
+      test(`${id} folded ${held}: meets the face in sight on one outline, with no step, at every visible angle`, () => {
+        for (const degrees of VISIBLE) {
           const side = degrees < 90 ? "inner" : "outer";
+          const limit = side === "inner" ? FLUSH : STATIC_OUTER_FLUSH;
           const face = faceSeen(layout, faces, degrees);
           const rims: Point[][] = [];
           for (const wall of wallsAt(layout, faces, degrees)) {
@@ -250,11 +261,11 @@ describe("the half that turns as one solid", () => {
             // Its rim on the face in sight, the overlap with its neighbors left out.
             const y = side === "inner" ? 0 : wall.height;
             const rim = [mat4Point(matrix, [WALL_OVERLAP, y, 0]), mat4Point(matrix, [wall.width - WALL_OVERLAP, y, 0])];
-            for (const point of rim) expect(offLine(point, face)).toBeLessThanOrEqual(FLUSH);
+            for (const point of rim) expect(offLine(point, face)).toBeLessThanOrEqual(limit);
             rims.push(rim);
           }
           // And the face reaches nowhere past the wall's rim: every point of its outline is on it.
-          for (const point of face) expect(Math.min(...rims.map((rim) => offLine(point, rim)))).toBeLessThanOrEqual(FLUSH);
+          for (const point of face) expect(Math.min(...rims.map((rim) => offLine(point, rim)))).toBeLessThanOrEqual(limit);
         }
       });
 
@@ -289,12 +300,13 @@ describe("the half that turns as one solid", () => {
       });
 
       test(`${id} folded ${held}: the wall in sight never cuts into the face in sight, as a solid's does not`, () => {
-        for (const degrees of ANGLES) {
+        for (const degrees of VISIBLE) {
+          const limit = degrees < 90 ? FLUSH : STATIC_OUTER_FLUSH;
           const face = faceSeen(layout, faces, degrees);
           for (const wall of wallsAt(layout, faces, degrees)) {
             const { all } = cornersOf(layout, wall, degrees);
             if (!facing(all)) continue;
-            for (const point of all) expect(beyond(point, face)).toBeGreaterThanOrEqual(-FLUSH);
+            for (const point of all) expect(beyond(point, face)).toBeGreaterThanOrEqual(-limit);
           }
         }
       });

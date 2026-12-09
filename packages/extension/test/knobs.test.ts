@@ -8,6 +8,7 @@ import {
   type TabSize,
   patchOf,
   sameState,
+  statePatchOnMessage,
 } from '../src/knobs.ts';
 
 const params = (list: Array<Command>, method: string) =>
@@ -275,5 +276,34 @@ describe('patchOf', () => {
       text: 'system',
       transparency: 'system',
     });
+  });
+});
+
+describe('statePatchOnMessage', () => {
+  const BASE = 'chrome-extension://abcdef/';
+
+  test('returns the full patch when tab state differs', () => {
+    expect(
+      statePatchOnMessage(with_({ scheme: 'dark' }), DEFAULT_STATE, undefined, BASE, 'none'),
+    ).toEqual(patchOf(with_({ scheme: 'dark' })));
+  });
+
+  test('returns an empty patch to retry bezel loads when the extension base URL arrives with a device active', () => {
+    expect(
+      statePatchOnMessage(DEFAULT_STATE, DEFAULT_STATE, undefined, BASE, 'galaxy-z-fold-7'),
+    ).toEqual({});
+  });
+
+  test('returns null when state is unchanged and base URL did not newly arrive or no device is active', () => {
+    expect(
+      statePatchOnMessage(DEFAULT_STATE, DEFAULT_STATE, BASE, BASE, 'galaxy-z-fold-7'),
+    ).toBeNull();
+    expect(
+      statePatchOnMessage(DEFAULT_STATE, DEFAULT_STATE, undefined, undefined, 'galaxy-z-fold-7'),
+    ).toBeNull();
+    expect(
+      statePatchOnMessage(DEFAULT_STATE, DEFAULT_STATE, undefined, '', 'galaxy-z-fold-7'),
+    ).toBeNull();
+    expect(statePatchOnMessage(DEFAULT_STATE, DEFAULT_STATE, undefined, BASE, 'none')).toBeNull();
   });
 });
