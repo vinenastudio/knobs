@@ -66,10 +66,91 @@ export interface MirrorState {
   baseHref: string;
   linkKey: string;
   cssKey: string | null;
+  /** Each live video's copy, kept across syncs so it loads its source once and keeps its size. */
+  videos: WeakMap<HTMLVideoElement, HTMLVideoElement>;
+  /** The last frame drawn of a video the mirror cannot load itself, and the time it was drawn at. */
+  stills: WeakMap<HTMLVideoElement, { time: number; url: string }>;
+  /** Milliseconds from the last sync until the first running animation it held ends, or Infinity. */
+  settle: number;
 }
 
 function emptyMirrorState(): MirrorState {
-  return { baseHref: "", linkKey: "", cssKey: null };
+  return {
+    baseHref: "",
+    linkKey: "",
+    cssKey: null,
+    videos: new WeakMap(),
+    stills: new WeakMap(),
+    settle: Number.POSITIVE_INFINITY,
+  };
+}
+
+/**
+ * The mirror's content security policy: no script of any kind runs there. The mirror is not a
+ * sandboxed frame, as one without scripts reads as the live page does not: `(scripting: none)`
+ * matches, a `<canvas>` shows its fallback content in place of its bitmap and a `<video>` its
+ * native controls.
+ */
+export const MIRROR_CSP = "script-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'";
+
+const guarded = new WeakSet<Document>();
+
+/** Put the mirror's policy at the top of `head`, once a document, before any content reaches it. */
+function guardScripts(doc: Document, head: HTMLHeadElement): void {
+  if (guarded.has(doc)) return;
+  const meta = doc.createElement("meta");
+  meta.httpEquiv = "Content-Security-Policy";
+  meta.content = MIRROR_CSP;
+  head.prepend(meta);
+  guarded.add(doc);
+}
+
+/** The CSS property a keyframe key animates, or null for a keyframe's own keys. */
+export function animatedProperty(key: string): string | null {
+  if (key === "offset" || key === "computedOffset" || key === "easing" || key === "composite") return null;
+  if (key.startsWith("--")) return key;
+  if (key === "cssFloat") return "float";
+  if (key === "cssOffset") return "offset";
+  return key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+}
+
+/** How the mirror shows a live video. */
+export interface VideoFrame {
+  /** The live video shows a frame of its own, not its poster. */
+  shown: boolean;
+  /** The mirror cannot load the source itself: a stream or a blob, which may be a MediaSource. */
+  unloadable: boolean;
+  /** A data url of the live frame, for a video the mirror cannot load. */
+  still: string | null;
+}
+
+/**
+ * The attributes a video's copy carries: all of the live video's, so selectors and layout
+ * match, except that it never plays on its own, loads its source when the live one shows a
+ * frame, and shows a still of that frame in place of a source it cannot load.
+ */
+export function videoCopyAttributes(attrs: Iterable<readonly [string, string]>, frame: VideoFrame): [string, string][] {
+  const loads = frame.shown && !frame.unloadable;
+  const out: [string, string][] = [];
+  for (const [name, value] of attrs) {
+    if (name === "autoplay" || (name === "src" && frame.unloadable)) continue;
+    if ((name === "poster" && frame.still) || (name === "preload" && loads)) continue;
+    out.push([name, value]);
+  }
+  if (frame.still) out.push(["poster", frame.still]);
+  if (loads) out.push(["preload", "auto"]);
+  return out;
+}
+
+function applyAttributes(to: Element, attrs: readonly (readonly [string, string])[]): void {
+  const names = new Set<string>();
+  for (const [name, value] of attrs) {
+    names.add(name);
+    if (to.getAttribute(name) !== value) to.setAttribute(name, value);
+  }
+  for (const attr of Array.from(to.attributes)) {
+    if (!names.has(attr.name)) to.removeAttribute(attr.name);
+  }
 }
 
 /** The band under the viewport, in the screen's css px, or null where the page reaches the screen's bottom. */
@@ -156,13 +237,49 @@ interface ReadSheet {
   media: string;
 }
 
-function readSheet(sheet: CSSStyleSheet): ReadSheet | null {
+function isImportRule(rule: CSSRule): rule is CSSImportRule {
+  return "styleSheet" in rule && "href" in rule && "media" in rule;
+}
+
+/** The css of a sheet `rule` imports, inside the media, supports and layer the import names. */
+function wrapImport(css: string, rule: CSSImportRule): string {
+  let wrapped = css;
+  const media = rule.media?.mediaText ?? "";
+  if (media && media !== "all") wrapped = `@media ${media} {\n${wrapped}\n}`;
+  if (rule.supportsText) wrapped = `@supports (${rule.supportsText}) {\n${wrapped}\n}`;
+  if (rule.layerName != null) wrapped = `@layer ${rule.layerName} {\n${wrapped}\n}`;
+  return wrapped;
+}
+
+/**
+ * A sheet's rules as text, each sheet it imports first and on its own, with its own base url:
+ * a constructed sheet drops `@import`.
+ */
+function readSheet(sheet: CSSStyleSheet): ReadSheet[] | null {
+  let rules: CSSRule[];
   try {
-    const css = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n");
-    return { css, baseURL: sheet.href, media: sheet.media?.mediaText ?? "" };
+    rules = Array.from(sheet.cssRules);
   } catch {
     return null;
   }
+  const media = sheet.media?.mediaText ?? "";
+  const out: ReadSheet[] = [];
+  let own: string[] = [];
+  for (const rule of rules) {
+    const imported = isImportRule(rule) && rule.styleSheet ? readSheet(rule.styleSheet) : null;
+    if (!imported || !isImportRule(rule)) {
+      own.push(rule.cssText);
+      continue;
+    }
+    // What comes before the import, as a leading `@layer a, b;` that orders the layers, stays before it.
+    if (own.length > 0) {
+      out.push({ css: own.join("\n"), baseURL: sheet.href, media });
+      own = [];
+    }
+    for (const read of imported) out.push({ css: wrapImport(read.css, rule), baseURL: read.baseURL, media });
+  }
+  if (own.length > 0 || out.length === 0) out.push({ css: own.join("\n"), baseURL: sheet.href, media });
+  return out;
 }
 
 function makeSheet(targetWin: Window, css: string, baseURL: string | null, media = ""): CSSStyleSheet | null {
@@ -196,6 +313,17 @@ function syncAttributes(from: Element, to: Element): void {
   }
 }
 
+/**
+ * Drop a copy's inline event handlers (`onload`, `onerror` and the like). The mirror's policy
+ * blocks them anyway, but each one that fires logs a policy error to the console at each sync.
+ */
+function dropHandlers(node: Element): void {
+  if (!node.hasAttributes()) return;
+  for (const name of node.getAttributeNames()) {
+    if (name.startsWith("on")) node.removeAttribute(name);
+  }
+}
+
 function copyShadow(liveHost: Element, clonedHost: Element, targetDoc: Document, targetWin: Window): void {
   const liveRoot = liveHost.shadowRoot;
   if (!liveRoot) return;
@@ -206,15 +334,28 @@ function copyShadow(liveHost: Element, clonedHost: Element, targetDoc: Document,
     return;
   }
   clonedRoot.replaceChildren(...Array.from(liveRoot.childNodes, (child) => targetDoc.importNode(child, true)));
-  for (const script of Array.from(clonedRoot.querySelectorAll("script, noscript"))) script.remove();
+  for (const script of Array.from(clonedRoot.querySelectorAll("script, noscript, meta[http-equiv]"))) script.remove();
+  for (const nested of Array.from(clonedRoot.querySelectorAll("iframe, object, embed"))) {
+    nested.removeAttribute("src");
+    nested.removeAttribute("srcdoc");
+    nested.removeAttribute("data");
+    if (nested.localName !== "iframe") nested.removeAttribute("type");
+  }
+  for (const node of Array.from(clonedRoot.querySelectorAll("*"))) dropHandlers(node);
+  for (const media of Array.from(clonedRoot.querySelectorAll("audio, video"))) {
+    if (!isHtmlTag(media, "audio") && !isHtmlTag(media, "video")) continue;
+    media.removeAttribute("autoplay");
+    media.muted = true;
+    media.pause();
+  }
   if (liveRoot.adoptedStyleSheets?.length) {
     const sheets: CSSStyleSheet[] = [];
     for (const sheet of liveRoot.adoptedStyleSheets) {
       if (sheet.disabled) continue;
-      const read = readSheet(sheet);
-      if (!read) continue;
-      const built = makeSheet(targetWin, read.css, read.baseURL, read.media);
-      if (built) sheets.push(built);
+      for (const read of readSheet(sheet) ?? []) {
+        const built = makeSheet(targetWin, read.css, read.baseURL, read.media);
+        if (built) sheets.push(built);
+      }
     }
     clonedRoot.adoptedStyleSheets = sheets;
   }
@@ -285,6 +426,118 @@ function syncAdoptedSheets(
   state.cssKey = cssKey;
 }
 
+/** What the live page's animations hold now, and when the first running one that ends will. */
+interface Held {
+  /** Each animated element, by pseudo-element (`""` for the element itself), with the properties its keyframes name. */
+  targets: Map<Element, Map<string, Set<string>>>;
+  /** Milliseconds until the first running, finite animation ends, or Infinity. */
+  settle: number;
+}
+
+/**
+ * Every animation of the live page, CSS, transition or script, with what it animates. The
+ * mirror ends its own CSS animations at once and runs no script, so each copy is held where the
+ * live page holds it now, and synced again once a running one ends.
+ */
+function isKeyframeEffect(effect: AnimationEffect | null): effect is KeyframeEffect {
+  return !!effect && "getKeyframes" in effect && "target" in effect && "pseudoElement" in effect;
+}
+
+function heldAnimations(doc: Document): Held {
+  const held: Held = { targets: new Map(), settle: Number.POSITIVE_INFINITY };
+  if (typeof doc.getAnimations !== "function") return held;
+  for (const animation of doc.getAnimations()) {
+    const keyframes = animation.effect;
+    if (!isKeyframeEffect(keyframes)) continue;
+    const { target } = keyframes;
+    if (!target) continue;
+    if (animation.playState === "running" && animation.playbackRate > 0) {
+      const { endTime, localTime } = keyframes.getComputedTiming();
+      const left = (Number(endTime) - Number(localTime ?? 0)) / animation.playbackRate;
+      if (Number.isFinite(left) && left > 0) held.settle = Math.min(held.settle, left);
+    }
+    let byPseudo = held.targets.get(target);
+    if (!byPseudo) {
+      byPseudo = new Map();
+      held.targets.set(target, byPseudo);
+    }
+    const pseudo = keyframes.pseudoElement ?? "";
+    let properties = byPseudo.get(pseudo);
+    if (!properties) {
+      properties = new Set();
+      byPseudo.set(pseudo, properties);
+    }
+    for (const frame of keyframes.getKeyframes()) {
+      for (const key of Object.keys(frame)) {
+        const property = animatedProperty(key);
+        if (property) properties.add(property);
+      }
+    }
+  }
+  return held;
+}
+
+/** The declarations that hold `properties` at their values in `computed`, each important. */
+function heldDeclarations(computed: CSSStyleDeclaration, properties: Iterable<string>): string {
+  let text = "";
+  for (const property of properties) {
+    const value = computed.getPropertyValue(property);
+    if (value) text += `${property}:${value}!important;`;
+  }
+  return text;
+}
+
+/** A data url of `live`'s frame now, drawn again only when its time moves, or null where the frame taints a canvas. */
+function stillOf(live: HTMLVideoElement, state: MirrorState): string | null {
+  const last = state.stills.get(live);
+  if (last && last.time === live.currentTime) return last.url;
+  try {
+    const canvas = live.ownerDocument.createElement("canvas");
+    canvas.width = live.videoWidth;
+    canvas.height = live.videoHeight;
+    canvas.getContext("2d")?.drawImage(live, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL("image/jpeg", 0.92);
+    state.stills.set(live, { time: live.currentTime, url });
+    return url;
+  } catch {
+    return last?.url ?? null;
+  }
+}
+
+/**
+ * Put `live`'s copy in place of `cloned`: a `<video>` with the live one's attributes, so its
+ * selectors, layout and object-fit match. The copy of the last sync is kept, so its source
+ * loads once and its size holds; it stays paused at the live video's time. A stream or blob
+ * the mirror cannot load shows a still of the live frame as its poster.
+ */
+function copyVideo(live: HTMLVideoElement, cloned: HTMLVideoElement, targetDoc: Document, state: MirrorState): void {
+  const unloadable = live.srcObject != null || live.currentSrc.startsWith("blob:");
+  const shown = live.readyState >= 2 && (!live.paused || live.currentTime > 0 || live.played.length > 0);
+  // One that has not played shows its poster, or its first frame where it has none.
+  const framed = live.readyState >= 2 && (shown || !live.hasAttribute("poster"));
+  const still = unloadable && framed && live.videoWidth > 0 && live.videoHeight > 0 ? stillOf(live, state) : null;
+  const attrs = videoCopyAttributes(
+    Array.from(cloned.attributes, (attr) => [attr.name, attr.value] as const),
+    { shown, unloadable, still },
+  );
+  if (unloadable) for (const source of Array.from(cloned.querySelectorAll("source"))) source.remove();
+  const kept = state.videos.get(live);
+  const target = kept && kept.ownerDocument === targetDoc ? kept : cloned;
+  applyAttributes(target, attrs);
+  if (target !== cloned) {
+    if (target.innerHTML !== cloned.innerHTML) target.replaceChildren(...Array.from(cloned.childNodes));
+    cloned.replaceWith(target);
+    // The clone that is let go loads nothing.
+    cloned.removeAttribute("src");
+    for (const source of Array.from(cloned.querySelectorAll("source"))) source.remove();
+  }
+  target.muted = true;
+  state.videos.set(live, target);
+  if (shown && !unloadable && (target === cloned || Math.abs(target.currentTime - live.currentTime) > 0.01)) {
+    target.currentTime = live.currentTime;
+  }
+}
+
 /**
  * Sync the inert mirror document to match `frame`'s live DOM, CSSOM rules,
  * adopted sheets, cross-origin `<link rel="stylesheet">` tags, canvases,
@@ -315,6 +568,7 @@ export function syncMirror(
     state.baseHref = "";
     state.linkKey = "";
     state.cssKey = null;
+    guarded.delete(targetDoc);
   }
 
   let targetHtml = targetDoc.documentElement;
@@ -329,6 +583,7 @@ export function syncMirror(
     targetHead = targetDoc.createElement("head");
     targetHtml.insertBefore(targetHead, targetHtml.firstChild);
   }
+  guardScripts(targetDoc, targetHead);
 
   const ownerSheets = new Set<Node>();
   const orderedSheets: ReadSheet[] = [];
@@ -340,7 +595,7 @@ export function syncMirror(
     }
     const read = readSheet(sheet);
     if (read) {
-      orderedSheets.push(read);
+      orderedSheets.push(...read);
       if (sheet.ownerNode) ownerSheets.add(sheet.ownerNode);
     } else if (isElement(sheet.ownerNode) && isHtmlTag(sheet.ownerNode, "link")) {
       externalLinks.push(sheet.ownerNode);
@@ -348,8 +603,7 @@ export function syncMirror(
   }
   for (const sheet of liveDoc.adoptedStyleSheets ?? []) {
     if (sheet.disabled) continue;
-    const read = readSheet(sheet);
-    if (read) orderedSheets.push(read);
+    orderedSheets.push(...(readSheet(sheet) ?? []));
   }
 
   syncHeadLinks(liveDoc, targetDoc, targetHead, externalLinks, state);
@@ -361,16 +615,35 @@ export function syncMirror(
   const clonedAll = clonedBody.getElementsByTagName("*");
   const removeNodes: Element[] = [];
   const canvasCopies: [HTMLCanvasElement, HTMLCanvasElement][] = [];
-  const videoSnapshots: [HTMLVideoElement, Element][] = [];
+  const videoCopies: [HTMLVideoElement, HTMLVideoElement][] = [];
+  const held = heldAnimations(liveDoc);
+  let heldRules = "";
+  let heldCount = 0;
 
   for (let i = 0; i < liveAll.length; i++) {
     const liveEl = liveAll[i];
     const clonedEl = clonedAll[i];
     if (!liveEl || !clonedEl) continue;
 
-    if (ownerSheets.has(liveEl) || liveEl.localName === "script" || liveEl.localName === "noscript" || isMarked(liveEl)) {
+    // A `<meta http-equiv>` in the body acts on insertion: a refresh would navigate the mirror to a page whose scripts run.
+    if (
+      ownerSheets.has(liveEl) ||
+      liveEl.localName === "script" ||
+      liveEl.localName === "noscript" ||
+      (liveEl.localName === "meta" && liveEl.hasAttribute("http-equiv")) ||
+      isMarked(liveEl)
+    ) {
       removeNodes.push(clonedEl);
       continue;
+    }
+
+    dropHandlers(clonedEl);
+
+    // A nested document would load at each sync, and run its scripts but for the mirror's policy.
+    if (liveEl.localName === "object" || liveEl.localName === "embed") {
+      clonedEl.removeAttribute("data");
+      clonedEl.removeAttribute("src");
+      clonedEl.removeAttribute("type");
     }
 
     if (liveEl.localName === "iframe") {
@@ -388,9 +661,7 @@ export function syncMirror(
     } else if (isHtmlTag(liveEl, "video") && isHtmlTag(clonedEl, "video")) {
       clonedEl.removeAttribute("autoplay");
       clonedEl.muted = true;
-      if (liveEl.readyState >= 2 && liveEl.videoWidth > 0 && liveEl.videoHeight > 0) {
-        videoSnapshots.push([liveEl, clonedEl]);
-      }
+      videoCopies.push([liveEl, clonedEl]);
     } else if (isHtmlTag(liveEl, "canvas") && isHtmlTag(clonedEl, "canvas")) {
       canvasCopies.push([liveEl, clonedEl]);
     } else if (isHtmlTag(liveEl, "input") && isHtmlTag(clonedEl, "input")) {
@@ -405,34 +676,45 @@ export function syncMirror(
     if (liveEl.shadowRoot) copyShadow(liveEl, clonedEl, targetDoc, targetWin);
 
     if (isStyledElement(clonedEl)) {
-      const { position } = liveWin.getComputedStyle(liveEl);
+      const computed = liveWin.getComputedStyle(liveEl);
+      for (const [pseudo, properties] of held.targets.get(liveEl) ?? []) {
+        if (!pseudo) {
+          for (const property of properties) {
+            const value = computed.getPropertyValue(property);
+            if (value) clonedEl.style.setProperty(property, value, "important");
+          }
+          continue;
+        }
+        const declarations = heldDeclarations(liveWin.getComputedStyle(liveEl, pseudo), properties);
+        if (!declarations) continue;
+        const key = clonedEl.getAttribute("data-devknobs-held") ?? String(heldCount++);
+        clonedEl.setAttribute("data-devknobs-held", key);
+        heldRules += `[data-devknobs-held="${key}"]${pseudo}{${declarations}}\n`;
+      }
+      const { position } = computed;
       if (position === "fixed") {
         clonedEl.style.setProperty("display", "none", "important");
       } else if (position === "sticky") {
         clonedEl.style.setProperty("position", "relative", "important");
         clonedEl.style.setProperty("inset", "auto", "important");
+        // A sticky element stacks what is in it on its own, as a relative one with no z-index does not.
+        clonedEl.style.setProperty("isolation", "isolate", "important");
       }
     }
   }
 
   for (const node of removeNodes) node.remove();
 
-  for (const [liveVideo, clonedVideo] of videoSnapshots) {
-    try {
-      const snap = targetDoc.createElement("canvas");
-      snap.width = liveVideo.videoWidth;
-      snap.height = liveVideo.videoHeight;
-      snap.className = clonedVideo.className;
-      const inline = clonedVideo.getAttribute("style");
-      if (inline) snap.setAttribute("style", inline);
-      snap.style.width ||= `${liveVideo.getBoundingClientRect().width}px`;
-      snap.style.height ||= `${liveVideo.getBoundingClientRect().height}px`;
-      snap.getContext("2d")?.drawImage(liveVideo, 0, 0, snap.width, snap.height);
-      clonedVideo.replaceWith(snap);
-    } catch {
-      // Cross-origin video: keep poster/element without autoplay.
-    }
+  for (const [liveVideo, clonedVideo] of videoCopies) copyVideo(liveVideo, clonedVideo, targetDoc, state);
+
+  let heldStyle = targetHead.querySelector<HTMLStyleElement>("style[data-devknobs-held]");
+  if (heldRules && !heldStyle) {
+    heldStyle = targetDoc.createElement("style");
+    heldStyle.setAttribute("data-devknobs-held", "");
+    targetHead.appendChild(heldStyle);
   }
+  if (heldStyle && heldStyle.textContent !== heldRules) heldStyle.textContent = heldRules;
+  state.settle = held.settle;
 
   if (targetDoc.body) targetDoc.body.replaceWith(clonedBody);
   else targetHtml.appendChild(clonedBody);
@@ -560,6 +842,7 @@ export function createUnderbar(glass: HTMLElement, frame: HTMLIFrameElement): Un
   let cost = 0;
   let overlap = 0;
   let placedKey = "";
+  let settling = 0;
 
   const frameContent = (): { doc: Document; view: Window } | null => {
     try {
@@ -574,6 +857,8 @@ export function createUnderbar(glass: HTMLElement, frame: HTMLIFrameElement): Un
   const cancelWait = () => {
     clearTimeout(waiting);
     waiting = 0;
+    clearTimeout(settling);
+    settling = 0;
   };
 
   const stopObserver = () => {
@@ -595,7 +880,6 @@ export function createUnderbar(glass: HTMLElement, frame: HTMLIFrameElement): Un
   const ensureMirror = (): HTMLIFrameElement => {
     if (mirror) return mirror;
     const node = document.createElement("iframe");
-    node.setAttribute("sandbox", "allow-same-origin");
     node.setAttribute("aria-hidden", "true");
     node.setAttribute("tabindex", "-1");
     band.append(node);
@@ -791,6 +1075,15 @@ export function createUnderbar(glass: HTMLElement, frame: HTMLIFrameElement): Un
     last = performance.now();
     if (!synced) return;
     taken = key;
+    // The mirror holds each running animation where the page has it now: sync again once the first ends.
+    clearTimeout(settling);
+    settling = Number.isFinite(mirrorState.settle)
+      ? window.setTimeout(() => {
+          settling = 0;
+          changed = true;
+          soon();
+        }, mirrorState.settle + 16)
+      : 0;
     syncScroll();
   };
 

@@ -3,13 +3,16 @@ import type { Look } from "../src/engine/browserkit";
 import { barsOf, type Screen, viewportOf } from "../src/engine/browserui";
 import { screenOf } from "../src/engine/devices";
 import {
+  animatedProperty,
   bandRect,
   bandResidual,
   bandScrollTarget,
   isBodyScroller,
+  MIRROR_CSP,
   OVERLAP,
   showsBand,
   syncMirror,
+  videoCopyAttributes,
 } from "../src/engine/underbar";
 
 const PRO = screenOf("iphone-17-pro") as Screen;
@@ -103,6 +106,74 @@ describe("syncMirror", () => {
   test("a page out of reach returns false cleanly, leaving the solid fill", () => {
     const away = { contentDocument: null, contentWindow: null } as unknown as HTMLIFrameElement;
     expect(syncMirror(away, away)).toBe(false);
+  });
+});
+
+describe("the mirror's policy", () => {
+  test("lets no script of any kind run: inline handlers, plugins, nested frames and workers included", () => {
+    expect(MIRROR_CSP).toContain("script-src 'none'");
+    expect(MIRROR_CSP).toContain("object-src 'none'");
+    expect(MIRROR_CSP).toContain("frame-src 'none'");
+    expect(MIRROR_CSP).toContain("worker-src 'none'");
+  });
+});
+
+describe("animatedProperty", () => {
+  test("names the CSS property a keyframe key animates", () => {
+    expect(animatedProperty("marginTop")).toBe("margin-top");
+    expect(animatedProperty("transform")).toBe("transform");
+    expect(animatedProperty("backgroundColor")).toBe("background-color");
+    expect(animatedProperty("cssFloat")).toBe("float");
+    expect(animatedProperty("cssOffset")).toBe("offset");
+    expect(animatedProperty("--glow")).toBe("--glow");
+  });
+
+  test("skips a keyframe's own keys", () => {
+    for (const key of ["offset", "computedOffset", "easing", "composite"]) expect(animatedProperty(key)).toBeNull();
+  });
+});
+
+describe("videoCopyAttributes", () => {
+  const live = [
+    ["id", "bare"],
+    ["class", "hero clip"],
+    ["src", "/clip.webm"],
+    ["poster", "/still.png"],
+    ["preload", "none"],
+    ["autoplay", ""],
+    ["muted", ""],
+    ["width", "640"],
+    ["data-x", "1"],
+  ] as const;
+
+  test("a video that shows its poster keeps every attribute but autoplay", () => {
+    const out = videoCopyAttributes(live, { shown: false, unloadable: false, still: null });
+    expect(out).toEqual(live.filter(([name]) => name !== "autoplay").map(([name, value]) => [name, value]));
+  });
+
+  test("a video that shows a frame loads its source, so its size and frame match", () => {
+    const out = new Map(videoCopyAttributes(live, { shown: true, unloadable: false, still: null }));
+    expect(out.get("preload")).toBe("auto");
+    expect(out.get("src")).toBe("/clip.webm");
+    expect(out.get("poster")).toBe("/still.png");
+    expect(out.has("autoplay")).toBe(false);
+    expect(out.get("class")).toBe("hero clip");
+  });
+
+  test("a stream or blob the mirror cannot load shows a still of its frame in place of its source", () => {
+    const still = "data:image/jpeg;base64,AAAA";
+    const out = new Map(videoCopyAttributes(live, { shown: true, unloadable: true, still }));
+    expect(out.has("src")).toBe(false);
+    expect(out.get("poster")).toBe(still);
+    expect(out.get("preload")).toBe("none");
+    expect(out.get("id")).toBe("bare");
+    expect(out.get("data-x")).toBe("1");
+  });
+
+  test("one whose frame taints a canvas keeps its own poster", () => {
+    const out = new Map(videoCopyAttributes(live, { shown: true, unloadable: true, still: null }));
+    expect(out.get("poster")).toBe("/still.png");
+    expect(out.has("src")).toBe(false);
   });
 });
 

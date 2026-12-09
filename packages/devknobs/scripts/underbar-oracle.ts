@@ -44,7 +44,11 @@
 // alt too, and a video the page has loaded that has no size in its attributes, and five
 // pictures picked from a set by their width at a density that is not whole, whose whole px
 // give another shape. And a web font that comes after the mirror's first sync, which the
-// mirror must load on its own.
+// mirror must load on its own. And two sheets it imports into a layer after a leading
+// `@layer a, b;`, one under a media rule that does not hold, and a video from a blob url.
+// And code that must not run in the mirror: an inline handler, a document in an object, a
+// script put straight into the mirror, a refresh the page asks for, and a sound that plays on
+// its own in a shadow root, which must stay paused and muted there.
 // --first prints, for each layout check that fails, the rows where a drift starts, in
 // document order: a height that differs, or a top that does while its parent's does not.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -129,6 +133,18 @@ const FONT = Buffer.from(
   'd09GMgABAAAAAAEcAAoAAAAAAoQAAADUAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAANAo4QAE2AiQDBgsGAAQgBVcHJhvQAQCeB7YtY49aH2Jmkdrn1a/E8/V73bn7NqVRqu1CgmViXMZHO4z9TjPI6vmmeC8vOS7HI0Uea7VaQvLQ5389sE6OTxSABNSWRFigkGSlAQaY7pAxtmNE6jjTRaMOYaaJArxxYU/U3YHCwJUhuNLu0Fqw/5ceCYACjcISa0CDSPdmtkMcJxOmQRBu3180Tns5xid8fF0/e+YI8lcThgJh3GHqoFQWAECmiyBKCygAALRXAdEIKAttSK/E0qb3cuLy1lA/R/3BtONybXwrPaTIjj0BAAA=',
   'base64',
 );
+/**
+ * Two sheets the page imports into its layer `b`, after a leading `@layer a, b;`: the first sets the
+ * height the page shows, the second only under a media rule that does not hold.
+ */
+const IMPORTS: Record<string, string> = {
+  '/import.css': '.imported { height: 60px; }',
+  '/import-wide.css': '.imported { height: 90px; }',
+};
+/** A document the page nests in an `<object>`, whose script counts each time it runs inside the mirror. */
+const NESTED = `<!doctype html><script>
+if (window.frameElement?.ownerDocument.defaultView?.frameElement?.parentElement?.classList.contains('underbar')) top.oracleMirrorRan = (top.oracleMirrorRan || 0) + 1;
+</script>`;
 /** How late the font comes, in ms. */
 const FONT_LATE = 2000;
 /** The clip the videos show, recorded in the browser before the page loads. */
@@ -215,6 +231,13 @@ body .col .gone-specific { animation: fadein 400ms !important; }
 @font-face { font-family: "oracle box"; src: url(/font.woff2) format("woff2"); font-display: block; }
 .boxed { margin: 0; height: 24px; font: 20px/24px "oracle box", system-ui; }
 .url { height: 40px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect class='9vh/' width='8' height='8' fill='%23e5484d'/%3E%3C/svg%3E"); }
+</style><style>
+/* Sheets it imports, which a constructed sheet drops: their layer, their media and the order the leading statement gives the layers must hold. */
+@layer a, b;
+@import url(/import.css) layer(b);
+@import url(/import-wide.css) layer(b) (min-width: 5000px);
+@layer a { .imported { height: 30px; } }
+.imported { margin: 0; background: #2b2b28; }
 </style><style media="(pointer: coarse)">.touch-sheet { height: 44px; }</style><style media="(hover: none)">.nohover-sheet { height: 44px; }</style><script src="/devknobs.js"></script></head><body><div class="col">
 <div class="lead"></div>
 <h2 class="spaced" id="spaced">Spaced by the root's look</h2>
@@ -253,6 +276,7 @@ body .col .gone-specific { animation: fadein 400ms !important; }
 <div class="reads noscript" id="noscript"></div>
 <div class="reads dense" id="dense"></div>
 <div class="mh-layer" id="mh-layer"></div>
+<div class="imported" id="imported"></div>
 <div class="reads touch" id="touch"></div>
 <div class="reads nohover" id="nohover"></div>
 <div class="reads touch-sheet" id="touch-sheet"></div>
@@ -265,6 +289,10 @@ body .col .gone-specific { animation: fadein 400ms !important; }
 <div class="hold" id="video-bare"><video id="bare" src="/clip.webm" muted playsinline preload="auto"></video></div>
 <div class="hold" id="picked">${'<img class="pick" src="/wide.png" srcset="/wide.png 1000w" sizes="380px" width="1000" height="646" alt="">'.repeat(5)}</div>
 <p class="boxed" id="boxed">AAAA</p>
+<img id="handler" src="/missing.png" alt="" style="display: none" onerror="if (window.frameElement?.parentElement?.classList.contains('underbar')) top.oracleMirrorRan = (top.oracleMirrorRan || 0) + 1">
+<object id="nested" data="/nested.html" type="text/html" style="position: absolute; width: 1px; height: 1px"></object>
+<sound-box id="sound"></sound-box>
+<div class="card"><video id="blob" muted loop autoplay playsinline width="640" height="360"></video></div>
 <div class="tail"></div>
 </div><script>
 const pen = document.getElementById('chart').getContext('2d');
@@ -277,6 +305,18 @@ customElements.define('count-up', class extends HTMLElement {
   connectedCallback() {
     this.attachShadow({ mode: 'open' }).innerHTML = '<style>:host { display: block; height: 48px; font: 600 32px/48px system-ui; }</style><slot></slot>';
   }
+});
+// This script counts each time it runs inside the band's mirror, as it would were the mirror to load the page.
+if (window.frameElement?.parentElement?.classList.contains('underbar')) top.oracleMirrorRan = (top.oracleMirrorRan || 0) + 1;
+// A sound that plays on its own in a shadow root: the mirror must hold it paused and muted.
+customElements.define('sound-box', class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: 'open' }).innerHTML = '<audio autoplay loop src="/clip.webm"></audio>';
+  }
+});
+// A video from a blob url, which the mirror cannot count on loading: it shows a still of the live frame.
+fetch('/clip.webm').then((response) => response.blob()).then((blob) => {
+  document.getElementById('blob').src = URL.createObjectURL(blob);
 });
 document.getElementById('lift').animate([{ marginTop: '0px' }, { marginTop: '40px' }], { duration: 1, fill: 'forwards' });
 // The turns the looping video took, each a seek back to its start.
@@ -350,6 +390,12 @@ const serve = (html: () => string) => (request: IncomingMessage, response: Serve
   } else if (path === '/devknobs.js') {
     response.setHeader('content-type', 'text/javascript');
     response.end(code);
+  } else if (path === '/nested.html') {
+    response.setHeader('content-type', 'text/html');
+    response.end(NESTED);
+  } else if (Object.hasOwn(IMPORTS, path)) {
+    response.setHeader('content-type', 'text/css');
+    response.end(IMPORTS[path] ?? '');
   } else if (path === '/sprite.svg') {
     response.setHeader('content-type', 'image/svg+xml');
     response.end(SPRITE);
@@ -534,7 +580,7 @@ async function places(tab: Page, least: number): Promise<{ name: string; top: nu
         return rect ? [{ name, top: rect.top + scrolled, height: rect.height }] : [];
       };
       if (fixture) {
-        const ids = ['icon', 'hero', 'paper', 'chart', 'away', 'loop', 'cors', 'wait', 'scaled', 'paint-a', 'paint-b', 'paint-c', 'paint-e', 'paint-h', 'paint-s'];
+        const ids = ['icon', 'hero', 'paper', 'chart', 'away', 'loop', 'cors', 'wait', 'scaled', 'paint-a', 'paint-b', 'paint-c', 'paint-e', 'paint-h', 'paint-s', 'blob'];
         return ids.flatMap((id) => at(id, view.document.getElementById(id)));
       }
       const picture = [...view.document.querySelectorAll('img')].find((node) => {
@@ -898,7 +944,7 @@ try {
   if (!target) {
     // Each case of its own page that the mirror may read otherwise, by how much it changes its block's height in the copy.
     const row = (id: string) => top.rows.find((one) => new RegExp(`> [a-z]+#${id}(\\.|$)`).test(one.name));
-    const cases = ['pin', 'calc', 'vmax', 'vb', 'dvb', 'mh', 'tall', 'slim', 'noscript', 'dense', 'mh-layer', 'touch', 'nohover', 'touch-sheet', 'nohover-sheet', 'pending', 'pending-bare', 'pending-plain', 'video-bare', 'picked'].map((id) => {
+    const cases = ['pin', 'calc', 'vmax', 'vb', 'dvb', 'mh', 'tall', 'slim', 'noscript', 'dense', 'mh-layer', 'imported', 'touch', 'nohover', 'touch-sheet', 'nohover-sheet', 'pending', 'pending-bare', 'pending-plain', 'video-bare', 'picked'].map((id) => {
       // The block that shows only in the copy is told by the gap it opens between its neighbors.
       const [one, next] = id === 'noscript' ? [row('slim'), row('dense')] : [row(id), row(id)];
       if (!one || !next) return { id, off: null };
@@ -1043,6 +1089,61 @@ try {
       'loop: a looping video under the band makes the mirror sync no more than once',
       turns >= 3 && syncs <= 1,
       `${syncs} syncs over ${turns} turns`,
+    );
+  }
+  // Its own page's code must not run in the mirror: an inline handler, a sound in a shadow root, and a refresh the page asks for.
+  if (!target) {
+    // And the mirror's own policy: a script put straight into its document does not run either.
+    const ran = await tab.evaluate(async () => {
+      const doc = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('.underbar > iframe')?.contentDocument;
+      const script = doc?.createElement('script');
+      if (doc?.body && script) {
+        script.textContent = 'top.oracleMirrorRan = (top.oracleMirrorRan || 0) + 1';
+        doc.body.append(script);
+        await new Promise((done) => setTimeout(done, 200));
+      }
+      return Number(Reflect.get(window, 'oracleMirrorRan') ?? 0);
+    });
+    check('no code runs in the mirror: an inline handler, a document in an object, a script put in it', ran === 0, `code ran ${ran} times there`);
+    const sound = await tab.evaluate(() => {
+      const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
+      const live = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentDocument?.querySelector('#sound')?.shadowRoot?.querySelector('audio');
+      const copy = shadow?.querySelector<HTMLIFrameElement>('.underbar > iframe')?.contentDocument?.querySelector('#sound')?.shadowRoot?.querySelector('audio');
+      return { live: !!live, copy: copy ? { paused: copy.paused, muted: copy.muted, autoplay: copy.autoplay } : null };
+    });
+    check(
+      'a sound that plays on its own in a shadow root stays paused and muted in the mirror',
+      sound.live && sound.copy !== null && sound.copy.paused && sound.copy.muted && !sound.copy.autoplay,
+      sound.copy ? `the copy ${sound.copy.paused ? 'paused' : 'playing'}, ${sound.copy.muted ? 'muted' : 'with sound'}, autoplay ${sound.copy.autoplay ? 'on' : 'off'}` : `no copy (live one ${sound.live ? 'there' : 'missing'})`,
+    );
+    // A refresh to another address of its own, in the page long enough for the mirror to sync. A mirror that took it along would load
+    // the page, whose script counts itself there. The page itself is kept on its document: a refresh at once to a fragment, put in and
+    // taken out before the mirror syncs again, takes the place of the first in the page alone.
+    const refresh = await tab.evaluate(async () => {
+      const frame = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]');
+      const view = frame?.contentWindow;
+      const before = Number(Reflect.get(window, 'oracleMirrorRan') ?? 0);
+      if (!view) return { ran: 0, stayed: false };
+      // A window that loads another document loses what was set on it.
+      Reflect.set(view, 'oracleStay', true);
+      const refreshTo = (content: string) => {
+        const meta = view.document.createElement('meta');
+        meta.httpEquiv = 'refresh';
+        meta.content = content;
+        view.document.body.append(meta);
+        return meta;
+      };
+      const away = refreshTo('2;url=/?oracle-refresh');
+      await new Promise((done) => setTimeout(done, 900));
+      away.remove();
+      refreshTo('0;url=#oracle-stay').remove();
+      await new Promise((done) => setTimeout(done, 3500));
+      return { ran: Number(Reflect.get(window, 'oracleMirrorRan') ?? 0) - before, stayed: Reflect.get(frame.contentWindow ?? {}, 'oracleStay') === true };
+    });
+    check(
+      'a refresh in the page does not load another document in the mirror',
+      refresh.ran === 0 && refresh.stayed,
+      `the page's script ran ${refresh.ran} times in the mirror, the page ${refresh.stayed ? 'on its document' : 'loaded again'}`,
     );
   }
   // The frame loaded again, a new document, which asks for no address the last one was refused.
