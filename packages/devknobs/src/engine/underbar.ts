@@ -434,15 +434,16 @@ interface Held {
   settle: number;
 }
 
+/** Whether `effect` is a keyframe effect; `instanceof` fails across the frame's realm. */
+function isKeyframeEffect(effect: AnimationEffect | null): effect is KeyframeEffect {
+  return !!effect && "getKeyframes" in effect && "target" in effect && "pseudoElement" in effect;
+}
+
 /**
  * Every animation of the live page, CSS, transition or script, with what it animates. The
  * mirror ends its own CSS animations at once and runs no script, so each copy is held where the
  * live page holds it now, and synced again once a running one ends.
  */
-function isKeyframeEffect(effect: AnimationEffect | null): effect is KeyframeEffect {
-  return !!effect && "getKeyframes" in effect && "target" in effect && "pseudoElement" in effect;
-}
-
 function heldAnimations(doc: Document): Held {
   const held: Held = { targets: new Map(), settle: Number.POSITIVE_INFINITY };
   if (typeof doc.getAnimations !== "function") return held;
