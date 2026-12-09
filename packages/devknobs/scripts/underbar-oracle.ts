@@ -1,4 +1,4 @@
-// The picture under Safari's bottom bar against the page itself. The band under the viewport
+// The mirror under Safari's bottom bar against the page itself. The band under the viewport
 // must show what the page paints there, as the phone does. Loads the global build into
 // Playwright's Chromium, draws an iPhone 17 Pro in compact Safari, and for each element it
 // checks puts that element in the band, shoots the band with the bars hidden, then scrolls the
@@ -8,19 +8,20 @@
 // paints sharp, is checked with the bars on too. A page that scrolls in its body, not its
 // document, is scrolled there. The console of the page is read throughout, the frame
 // loaded again once, and each address the console tells of a failed CORS request for may
-// show there once at most. First, the copy in the band's picture is laid out on its own and
-// a sample of its elements must lie within a px of the page's, all the way down. That layout
-// is checked again after a scroll: on its own page in the middle of its pinned section, with
-// --url at --scroll when given and at a third and two thirds of the page's scroll. A sticky
-// element that lies where its `top` or `bottom` holds it in the viewport, or at the end of its
-// parent, has stuck, at any scroll, and it and what is in it are checked by their height only: the picture sticks
-// nothing, so the copy draws it where it lies before it sticks. The rest are checked whole.
+// show there once at most. First, a sample of the page's elements is marked, and each copy of
+// them in the band's mirror, a frame of the page's size that runs no script, must lie within a
+// px of the page's, all the way down. That layout is checked again after a scroll: on its own
+// page in the middle of its pinned section, with --url at --scroll when given and at a third
+// and two thirds of the page's scroll. A sticky element that lies where its `top` or `bottom`
+// holds it in the viewport, or at the end of its parent, has stuck, at any scroll, and it and
+// what is in it are checked by their height only: the mirror sticks nothing, so the copy draws
+// it where it lies before it sticks. The rest are checked whole.
 // Build first, then: pnpm --filter @vinena/knobs underbar-oracle [index.global.js] [screenshot dir] [--url URL] [--scroll PX] [--dark] [--device ID] [--posture closed|open] [--bypass-csp] [--first]
 // With --url and no --scroll it puts the page's first large picture across the band.
-// --bypass-csp turns the site's content security policy off for the tab. The copy's layout is
-// read in a frame of the page's own, which a strict policy keeps from loading; without the
-// flag that layout check fails and says so. tryprofound.com needs it. It is off by default, as
-// a band a strict policy blanks for real users would pass with it.
+// --bypass-csp turns the site's content security policy off for the tab. A strict policy may
+// keep the mirror from loading what the page loads, or leave it with no document to read;
+// without the flag the checks fail and say so. It is off by default, as a band a strict policy
+// blanks for real users would pass with it.
 // --device is the device knobs draws, iphone-17-pro by default, and --posture the fold of
 // one that folds, as iphone-duo closed. Before each release that touches the engine, run it
 // with --url on sugikit.com, mertduzgun.com, knobs.dev, llmond.com and tryprofound.com too.
@@ -32,20 +33,18 @@
 // same in the band and in the frame: one that loops under a sound button, one from another
 // origin the frame may not read, one that shows only its poster, one scaled in a round clip,
 // and six of another origin, paused, with a caption that paints over or under them as the
-// browser stacks it. The looping one is watched for some turns: it takes no picture at each.
-// And what a picture reads otherwise than the frame, each set to move what follows when the
-// copy gets it wrong: a pinned section as Tailwind writes one (a class with `260svh` in its
+// browser stacks it. The looping one is watched for some turns: the mirror syncs once at most.
+// And what a copy may read otherwise than the frame, each set to move what follows when the
+// mirror gets it wrong: a pinned section as Tailwind writes one (a class with `260svh` in its
 // name, a sticky child of `100svh`), a class with `calc(100vh-4rem)` in its name, heights in
 // vmax, vb and dvb, media rules on the viewport's height, its aspect ratio, scripting and
-// resolution (a picture is as tall as the whole document, runs no script and draws at one
-// device px a px), one in a layer, and a string and a url that hold a viewport length and
-// must stay as they are. And what a picture loads otherwise: nothing. The probe frame that
-// lays the copy out is kept from the network as a picture is, so a picture or a video the
-// copy still asks for lays out there as it does in the band, missing. Its cases: a picture
-// that never loads, with its size in its attributes, without, and without its alt too, and a
-// video the page has loaded that has no size in its attributes, and five pictures picked from
-// a set by their width at a density that is not whole, whose whole px give another shape. And a web font that comes
-// after the band's first picture, which the band must hold as data with no change to the page.
+// resolution (the mirror runs no script), one in a layer, and a string and a url that hold a
+// viewport length and must stay as they are. And what the mirror loads otherwise than the
+// page: a picture that never loads, with its size in its attributes, without, and without its
+// alt too, and a video the page has loaded that has no size in its attributes, and five
+// pictures picked from a set by their width at a density that is not whole, whose whole px
+// give another shape. And a web font that comes after the mirror's first sync, which the
+// mirror must load on its own.
 // --first prints, for each layout check that fails, the rows where a drift starts, in
 // document order: a height that differs, or a top that does while its parent's does not.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -54,7 +53,7 @@ import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
-import type { Page, Route } from 'playwright-core';
+import type { Page } from 'playwright-core';
 
 const root = join(import.meta.dirname, '..');
 // Playwright comes from the ui package, the one that has it.
@@ -160,7 +159,7 @@ canvas { display: block; width: 100%; height: 200px; margin: 0 0 40px; }
 .tail { height: 1400px; }
 .icon { display: block; margin: 0 auto; }
 @scope (:root[data-look=a]) { .spaced { padding-bottom: 24px; } }
-/* No element of this page has an animation in its own style, so the copy's still layer alone holds these where the page has them. */
+/* No element of this page has an animation in its own style, so the mirror's own rules alone end these where the page has them. */
 .still { height: 24px; margin: 0 0 8px; background: rgb(229, 72, 77); }
 @keyframes fadein { from { opacity: 0; } }
 @keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -177,7 +176,7 @@ body .col .gone-specific { animation: fadein 400ms !important; }
 @keyframes rise { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: none; } }
 .rise { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 8px; }
 .rise i { width: 6px; height: 8px; background: #f5d90a; animation: rise 300ms backwards; }
-/* What a picture reads otherwise than the frame: each block's height moves what follows when the copy gets it wrong. */
+/* What the mirror may read otherwise than the frame: each block's height moves what follows when the copy gets it wrong. */
 .h-\\[260svh\\] { height: 260svh; }
 .h-svh { height: 100svh; }
 .sticky { position: sticky; }
@@ -189,7 +188,7 @@ body .col .gone-specific { animation: fadein 400ms !important; }
 .reads { margin: 0; height: 20px; background: #2b2b28; }
 @media (max-height: 5000px) { .mh { height: 60px; } }
 @media (min-height: 5000px) { .tall { height: 60px; } }
-/* The frame is about 402 by 714, 0.56 across to its height; the picture, as tall as the document, far under 0.5. */
+/* The frame is about 402 by 714, 0.56 across to its height; a copy as tall as the document would be far under 0.5. */
 @media (max-aspect-ratio: 1/2) { .slim { height: 60px; } }
 .noscript { display: none; }
 @media (scripting: none) { .noscript { display: block; height: 80px; } }
@@ -206,11 +205,11 @@ body .col .gone-specific { animation: fadein 400ms !important; }
 @media (hover: none) { .nohover { height: 44px; } }
 .touch-sheet, .nohover-sheet { height: 20px; }
 .quote::before { content: "100vh"; display: block; height: 20px; }
-/* What a picture loads otherwise: each holder's height moves what follows when the copy lays its picture or video out otherwise than the page. */
+/* What the mirror may load otherwise: each holder's height moves what follows when the copy lays its picture or video out otherwise than the page. */
 .hold { display: flow-root; padding: 0 0 1px; }
 .hold img, .hold video { display: block; width: 100%; height: auto; }
 /*
- * A web font the page uses, which comes late, after the band's first picture and after the page's other loads: the band must
+ * A web font the page uses, which comes late, after the mirror's first sync and after the page's other loads: the mirror must
  * get it with no change to the page. Held for, so the page shows it once it comes, as an optional one coming that late would not.
  */
 @font-face { font-family: "oracle box"; src: url(/font.woff2) format("woff2"); font-display: block; }
@@ -386,7 +385,7 @@ const CORNER = 64;
 /** How far up the screen's bottom edge reaches over the band, in the top page's css px. */
 const EDGE = 2;
 /**
- * Shots this close show the same page: a picture read again as data and drawn at another
+ * Shots this close show the same page: a picture the mirror draws again at another
  * size moves a hard edge by a part of a px, while a band that misses a picture is 15 to 140
  * apart.
  */
@@ -486,7 +485,6 @@ async function measure(tab: Page) {
       innerHeight: view.innerHeight,
       scrollY: view.scrollY + inBody,
       capsule: capsules.length > 0 ? Math.min(...capsules) : null,
-      pictured: band.querySelector('img') !== null,
     };
   });
 }
@@ -501,7 +499,7 @@ async function scrollFrame(tab: Page, y: number): Promise<void> {
     if (root.scrollHeight <= view.innerHeight && body && body.scrollHeight > body.clientHeight) body.scrollTop = to;
     else view.scrollTo(0, to);
   }, y);
-  // A scroll past the pictures read takes a new picture, a quarter second apart at least.
+  // The mirror follows the scroll at once, and a page that changes as it scrolls syncs it again, a quarter second apart at least.
   await tab.waitForTimeout(1200);
 }
 
@@ -564,63 +562,60 @@ interface Drift {
   found: number;
   moved: number;
   pinned: number;
-  /** The frame that lays the copy out did not load: the site's content security policy keeps it out. */
+  /** The band's mirror has no document the top page can read. */
   blocked: boolean;
   rows: { name: string; top: number; height: number; copyTop: number; copyHeight: number; off: number; parentOff: number | null }[];
 }
 
 /**
- * The page's elements against their copies in the band's picture, laid out on their own: a
- * sample of the elements of the frame's document gets a mark the copy takes along, the band
- * takes a new picture, and that is laid out in a frame of the top page. Each element's top in
- * the document and its height, the page's and the copy's, the worst apart first.
- */
-/**
- * The band's picture drawn as a new picture is, at its first frame, against what the page
- * shows: each element of the page with a `data-oracle-color` must draw that color at its
- * middle there. A picture runs its animations from their start, so one the page has run, or
- * holds part way, shows otherwise there at once. The picture is drawn from a url of its own,
- * so the browser runs it from its start and not on from one it drew before.
+ * The band's mirror against what the page shows: the copy of each element of the page with a
+ * `data-oracle-color` must have that background color there. The mirror ends each animation
+ * at once, so one the page has run, or holds part way, shows otherwise there at once. The
+ * copies are told by their order among the elements with the mark, the same in both.
  */
 async function firstFrame(tab: Page): Promise<{ name: string; want: string; drawn: string }[]> {
-  return tab.evaluate(async () => {
+  return tab.evaluate(() => {
     const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
     const view = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow;
-    const picture = shadow?.querySelector<HTMLImageElement>('.underbar > img');
-    if (!view || !picture) return [{ name: 'the band', want: 'a picture', drawn: 'none' }];
-    const image = new Image();
-    image.src = `${picture.src}${encodeURIComponent(`<!-- ${performance.now()} -->`)}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    const pen = canvas.getContext('2d', { willReadFrequently: true });
-    if (!pen) return [{ name: 'the band', want: 'a canvas', drawn: 'none' }];
-    pen.drawImage(image, 0, 0);
-    const body = view.document.body;
-    const down = view.scrollY + (body && view.document.scrollingElement !== body ? body.scrollTop : 0);
+    const mirror = shadow?.querySelector<HTMLIFrameElement>('.underbar > iframe');
+    const copyView = mirror?.contentWindow;
+    const copyDoc = mirror?.contentDocument;
+    if (!view || !copyView || !copyDoc?.body) return [{ name: 'the band', want: 'a mirror', drawn: 'none' }];
+    const copies = [...copyDoc.querySelectorAll('[data-oracle-color]')];
     const wrong = [];
-    for (const node of view.document.querySelectorAll('[data-oracle-color]')) {
-      const box = node.getBoundingClientRect();
+    for (const [at, node] of [...view.document.querySelectorAll('[data-oracle-color]')].entries()) {
       const want = (node.getAttribute('data-oracle-color') ?? '').split(',').map(Number);
-      const drawn = [...pen.getImageData(Math.round(box.left + box.width / 2), Math.round(box.top + down + box.height / 2), 1, 1).data].slice(0, 3);
-      if (drawn.some((value, at) => Math.abs(value - (want[at] ?? 0)) > 40)) {
-        wrong.push({ name: `${node.localName}.${[...node.classList].join('.')}${node.getAttribute('style') ? '[style]' : ''}`, want: want.join(','), drawn: drawn.join(',') });
+      const name = `${node.localName}.${[...node.classList].join('.')}${node.getAttribute('style') ? '[style]' : ''}`;
+      const copy = copies[at];
+      if (!copy) {
+        wrong.push({ name, want: want.join(','), drawn: 'no copy' });
+        continue;
+      }
+      const color = copyView.getComputedStyle(copy).backgroundColor;
+      const drawn = (/rgba?\(([^)]*)\)/.exec(color)?.[1] ?? '').split(',').map(Number);
+      if ((drawn[3] ?? 1) === 0) {
+        wrong.push({ name, want: want.join(','), drawn: `transparent (${color})` });
+      } else if (drawn.slice(0, 3).some((value, channel) => Math.abs(value - (want[channel] ?? 0)) > 40)) {
+        wrong.push({ name, want: want.join(','), drawn: drawn.slice(0, 3).join(',') });
       }
     }
     return wrong;
   });
 }
 
-/** Each marking takes a round of its own, so a picture with the marks of an earlier check is not taken for this one's. */
+/** Each marking takes a round of its own, so a mirror with the marks of an earlier check is not taken for this one's. */
 let rounds = 0;
 
 /**
- * A sticky element that lies where its `top` or `bottom` holds it in the viewport, a px
- * either way, or at the end of its parent, where a parent scrolled past pushes it, has stuck,
- * at any scroll: a bar stuck to the bottom whose place is below the fold is stuck at the top too. The picture is as tall as the whole document and sticks
- * nothing, so it draws such an element where it lies before it sticks: it, and what is in
- * it, is checked by its height only. Every other element is checked whole.
+ * The page's elements against their copies in the band's mirror: a sample of the elements of
+ * the frame's document gets a mark, the mirror syncs and takes it along, and each element's
+ * top in the document and its height, the page's and the copy's, are compared, the worst
+ * apart first. A sticky element that lies where its `top` or `bottom` holds it in the
+ * viewport, a px either way, or at the end of its parent, where a parent scrolled past pushes
+ * it, has stuck, at any scroll: a bar stuck to the bottom whose place is below the fold is
+ * stuck at the top too. The mirror sticks nothing, so it draws such an element where it lies
+ * before it sticks: it, and what is in it, is checked by its height only. Every other element
+ * is checked whole.
  */
 async function layoutDrift(tab: Page): Promise<Drift> {
   let drift: Drift = { marked: 0, found: 0, moved: 0, pinned: 0, blocked: false, rows: [] };
@@ -632,7 +627,7 @@ async function layoutDrift(tab: Page): Promise<Drift> {
       const view = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow;
       if (!view?.document.body) return { count: 0, pinned: 0 };
       for (const node of view.document.querySelectorAll('[data-oracle-at]')) node.removeAttribute('data-oracle-at');
-      // The page holds still while it is measured, as the picture does: what an animation moves is where it is now in both.
+      // The page holds still while it is measured: what an animation moves stays where it is now.
       const held = view.document.getAnimations().filter((animation) => animation.playState === 'running');
       for (const animation of held) animation.pause();
       Reflect.set(view, 'oracleHeld', [...((Reflect.get(view, 'oracleHeld') as Animation[] | undefined) ?? []), ...held]);
@@ -679,7 +674,7 @@ async function layoutDrift(tab: Page): Promise<Drift> {
       const step = Math.max(1, shown.length / most);
       let count = 0;
       let pinned = 0;
-      // Where each was as it was marked, to tell one the page moves on its own, which no still picture follows.
+      // Where each was as it was marked, to tell one the page moves on its own, which the mirror does not follow.
       const places: Record<string, [number, number]> = {};
       /** The marks of those checked by their height only. */
       const byHeightOnly: string[] = [];
@@ -701,98 +696,53 @@ async function layoutDrift(tab: Page): Promise<Drift> {
       return { count, pinned };
     }, [SAMPLE, round] as const);
     if (marked === 0) continue;
-    // The marks change the page, so the band takes a new picture of it, with this round's.
-    const taken = await tab
+    // The marks change the page, so the mirror syncs again and takes this round's along. Measured whether it did or not: a mirror
+    // with no document to read is told apart from one that only missed the marks.
+    await tab
       .waitForFunction(
-        (round) => document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLImageElement>('.underbar > img')?.src.includes(`data-oracle-at%3D%22${round}-`),
+        (round) =>
+          document
+            .querySelector('[data-devknobs="viewport"]')
+            ?.shadowRoot?.querySelector<HTMLIFrameElement>('.underbar > iframe')
+            ?.contentDocument?.querySelector(`[data-oracle-at^="${round}-"]`) != null,
         round,
         { timeout: 10000 },
       )
       .catch(() => null);
-    if (!taken) continue;
     await tab.waitForTimeout(800);
     drift = { ...(await measureDrift(tab)), pinned };
   }
   return drift;
 }
 
-/** The name of the frame that lays the copy out, by which its requests are told from the page's. */
-const PROBE = 'oracle-probe';
-
-/** A request of the probe frame is refused, as a picture loads nothing; every other goes on. A data url is no request and still loads. */
-async function probeOffline(route: Route): Promise<void> {
-  let frame = null;
-  try {
-    frame = route.request().frame();
-  } catch {
-    // A worker's request has no frame.
-  }
-  if (frame?.name() === PROBE) await route.abort();
-  else await route.fallback();
-}
-
-/** The marked elements of the page against their copies in the band's picture, as `layoutDrift` tells. */
+/** The marked elements of the page against their copies in the band's mirror, as `layoutDrift` tells. */
 async function measureDrift(tab: Page): Promise<Omit<Drift, 'pinned'>> {
-  // Only while the probe lays the copy out: a tab with a route takes nothing from its cache.
-  await tab.route('**/*', probeOffline);
-  try {
-    return await probeDrift(tab);
-  } finally {
-    await tab.unroute('**/*', probeOffline);
-  }
-}
-
-async function probeDrift(tab: Page): Promise<Omit<Drift, 'pinned'>> {
-  return tab.evaluate(async (named) => {
+  return tab.evaluate(() => {
     const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
     const view = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow;
-    const picture = shadow?.querySelector<HTMLImageElement>('.underbar > img');
-    if (!view || !picture) return { marked: 0, found: 0, moved: 0, blocked: false, rows: [] };
-    const drawing = new DOMParser().parseFromString(decodeURIComponent(picture.src.slice(picture.src.indexOf(',') + 1)), 'image/svg+xml');
-    // The copy's animations stand from the first moment where the picture starts them, which is where the page held them: in the
-    // copy's still layer, named before the page's, so this wins over the page's own important rules. Left to run while the frame
-    // loads, one that ends in that time would show its end where the page holds its start.
-    const xhtml = 'http://www.w3.org/1999/xhtml';
-    const hold = drawing.createElementNS(xhtml, 'style');
-    hold.textContent = '@layer knobs-still { *, ::before, ::after { animation-play-state: paused !important; } }';
-    (drawing.getElementsByTagNameNS(xhtml, 'head')[0] ?? drawing.getElementsByTagNameNS(xhtml, 'html')[0])?.append(hold);
-    // A picture uses a font that is data in its copy whatever the face's font-display. A document uses an optional one only where
-    // it is there by its first paint, which a data font may not be: so each face is held for in the frame that lays the copy out.
-    for (const style of drawing.getElementsByTagNameNS(xhtml, 'style')) {
-      const text = style.textContent ?? '';
-      if (text.includes('font-display')) style.textContent = text.replace(/(@font-face\s*\{[^}]*?)font-display\s*:\s*[\w-]+/g, '$1font-display: block');
+    if (!view) return { marked: 0, found: 0, moved: 0, blocked: false, rows: [] };
+    const mirror = shadow?.querySelector<HTMLIFrameElement>('.underbar > iframe');
+    let copyView: Window | null = null;
+    let copyDoc: Document | null = null;
+    try {
+      copyView = mirror?.contentWindow ?? null;
+      copyDoc = mirror?.contentDocument ?? null;
+    } catch {
+      // A mirror of another origin cannot be read.
     }
-    const svg = new XMLSerializer().serializeToString(drawing);
-    const probe = document.createElement('iframe');
-    // A picture is laid out at one device pixel a px, whatever the screen's, so the frame that lays it out here is too: its zoom takes the screen's ratio back out.
-    probe.style.cssText = `position: fixed; left: -100000px; top: 0; width: ${picture.naturalWidth}px; height: ${picture.naturalHeight}px; border: 0; zoom: ${1 / (window.devicePixelRatio || 1)}`;
-    // A picture runs no script, so neither does the frame that lays it out: `(scripting: none)` reads there as in the picture.
-    probe.sandbox.add('allow-same-origin');
-    probe.name = named;
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-    const loaded = new Promise((done) => probe.addEventListener('load', done, { once: true }));
-    probe.src = url;
-    document.body.append(probe);
-    // A frame the site's content security policy keeps from loading may never tell.
-    await Promise.race([loaded, new Promise((done) => setTimeout(done, 10000))]);
-    await new Promise((done) => setTimeout(done, 500));
-    if (!probe.contentDocument?.documentElement) {
+    if (!copyView || !copyDoc?.body) {
+      for (const node of view.document.querySelectorAll('[data-oracle-at]')) node.removeAttribute('data-oracle-at');
       for (const animation of (Reflect.get(view, 'oracleHeld') as Animation[] | undefined) ?? []) animation.play();
       Reflect.set(view, 'oracleHeld', []);
-      probe.remove();
-      URL.revokeObjectURL(url);
       return { marked: 0, found: 0, moved: 0, blocked: true, rows: [] };
     }
     const byHeight = new Set((Reflect.get(view, 'oracleByHeight') as string[] | undefined) ?? []);
-    // And set back to their start, should one have run before its rule held it.
-    for (const animation of probe.contentDocument?.getAnimations() ?? []) {
-      animation.pause();
-      animation.currentTime = 0;
-    }
     const copied = new Map<string, Element>();
-    for (const node of probe.contentDocument?.querySelectorAll('[data-oracle-at]') ?? []) copied.set(node.getAttribute('data-oracle-at') ?? '', node);
+    for (const node of copyDoc.querySelectorAll('[data-oracle-at]')) copied.set(node.getAttribute('data-oracle-at') ?? '', node);
     const body = view.document.body;
     const scrolled = view.scrollY + (body && view.document.scrollingElement !== body ? body.scrollTop : 0);
+    // The mirror is scrolled to the viewport's bottom edge, in its body where the page scrolls in its body: a copy's top in the document adds the mirror's scroll.
+    const copyScrolled = copyView.scrollY + (copyDoc.scrollingElement !== copyDoc.body ? copyDoc.body.scrollTop : 0);
     const name = (node: Element) => node.localName + (node.id ? `#${node.id}` : '') + (node.classList.length > 0 ? `.${[...node.classList].slice(0, 2).join('.')}` : '');
     const rows = [];
     const places = (Reflect.get(view, 'oraclePlaces') as Record<string, [number, number]> | undefined) ?? {};
@@ -805,6 +755,7 @@ async function probeDrift(tab: Page): Promise<Omit<Drift, 'pinned'>> {
       const live = node.getBoundingClientRect();
       const drawn = copy.getBoundingClientRect();
       const top = live.top + scrolled;
+      const copyTop = drawn.top + copyScrolled;
       const was = places[mark];
       if (was && (Math.abs(was[0] - top) > 0.5 || Math.abs(was[1] - live.height) > 0.5)) {
         moved++;
@@ -814,23 +765,21 @@ async function probeDrift(tab: Page): Promise<Omit<Drift, 'pinned'>> {
       const drawnParent = copy.parentElement?.getBoundingClientRect();
       rows.push({
         // How far its parent's top lies apart, to tell where a drift starts from where it is carried down.
-        parentOff: liveParent && drawnParent ? Math.abs(drawnParent.top - (liveParent.top + scrolled)) : null,
+        parentOff: liveParent && drawnParent ? Math.abs(drawnParent.top + copyScrolled - (liveParent.top + scrolled)) : null,
         name: `${node.parentElement ? `${name(node.parentElement)} > ` : ''}${name(node)}`,
         top,
         height: live.height,
-        copyTop: drawn.top,
+        copyTop,
         copyHeight: drawn.height,
-        // One that may have stuck lies elsewhere on the page than in the still picture: its height is what it must keep.
-        off: byHeight.has(mark) ? Math.abs(drawn.height - live.height) : Math.max(Math.abs(drawn.top - top), Math.abs(drawn.height - live.height)),
+        // One that may have stuck lies elsewhere on the page than in the mirror: its height is what it must keep.
+        off: byHeight.has(mark) ? Math.abs(drawn.height - live.height) : Math.max(Math.abs(copyTop - top), Math.abs(drawn.height - live.height)),
       });
     }
     for (const node of marked) node.removeAttribute('data-oracle-at');
     for (const animation of (Reflect.get(view, 'oracleHeld') as Animation[] | undefined) ?? []) animation.play();
     Reflect.set(view, 'oracleHeld', []);
-    probe.remove();
-    URL.revokeObjectURL(url);
     return { marked: marked.length, found: rows.length + moved, moved, blocked: false, rows: rows.sort((a, b) => b.off - a.off) };
-  }, PROBE);
+  });
 }
 
 if (out) await mkdir(out, { recursive: true });
@@ -849,7 +798,7 @@ try {
     clip = await recordClip(maker, 1);
     await maker.close();
   }
-  // A site's content security policy may keep the frame that lays the copy out from loading, which leaves the copy unread: set aside only with --bypass-csp.
+  // A site's content security policy may keep the mirror from loading what the page loads, or from being read: set aside only with --bypass-csp.
   const tab = await browser.newPage({ viewport: { width: 1280, height: 1100 }, deviceScaleFactor: SHOT, colorScheme: dark ? 'dark' : 'light', bypassCSP });
   // What the page's console shows, the frame's included: errors and warnings.
   const logged: string[] = [];
@@ -868,7 +817,8 @@ try {
   await tab.waitForFunction(
     () => {
       const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
-      return shadow?.querySelector('.underbar:not([hidden]) > img') != null;
+      const body = shadow?.querySelector<HTMLIFrameElement>('.underbar:not([hidden]) > iframe')?.contentDocument?.body;
+      return body != null && body.childElementCount > 0;
     },
     undefined,
     { timeout: 15000 },
@@ -884,32 +834,32 @@ try {
       undefined,
       { timeout: 15000 },
     );
-    // Its own page's web font comes after the band's first picture, and the page does not change again till it is marked: the band must take a picture with the font in it as data on its own.
-    const font = /@font-face\s*\{[^}]*font-family:\s*(?:"|&quot;)?oracle box[^}]*url\(\s*(?:"|'|&quot;)?data:/;
+    // Its own page's web font comes after the mirror's first sync, and the page does not change again till it is marked: the mirror must load it on its own.
     const boxed = await tab
       .waitForFunction(
-        (source) => {
-          const picture = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLImageElement>('.underbar > img');
-          return picture ? new RegExp(source).test(decodeURIComponent(picture.src.slice(picture.src.indexOf(',') + 1))) : false;
+        () => {
+          const fonts = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('.underbar > iframe')?.contentDocument?.fonts;
+          return [...(fonts ?? [])].some((face) => face.family.includes('oracle box') && face.status === 'loaded');
         },
-        font.source,
+        undefined,
         { timeout: 10000 },
       )
       .then(() => true, () => false);
     const faces = await tab.evaluate(() => {
-      const view = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow;
-      return [...(view?.document.fonts ?? [])].filter((face) => face.family.includes('oracle box')).map((face) => face.status).join(', ') || 'none';
+      const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
+      const face = (doc: Document | null | undefined) => [...(doc?.fonts ?? [])].filter((one) => one.family.includes('oracle box')).map((one) => one.status).join(', ') || 'none';
+      return { page: face(shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentDocument), mirror: face(shadow?.querySelector<HTMLIFrameElement>('.underbar > iframe')?.contentDocument) };
     });
     check(
-      "a web font that comes after the band's picture reaches it with no change to the page",
+      'a web font that comes late reaches the mirror with no change to the page',
       boxed,
-      `${boxed ? 'the band holds it as data' : 'the band still points at its address after 10 seconds'}, the page's face ${faces}`,
+      `${boxed ? 'the mirror has it loaded' : 'the mirror has not loaded it after 10 seconds'}, the mirror's face ${faces.mirror}, the page's face ${faces.page}`,
     );
   }
   await tab.waitForTimeout(800);
   const first = await measure(tab);
   if (!first) throw new Error('no band under the bars');
-  // The copy in the band's picture lays the page out as the page does, all the way down, so it moves with the page.
+  // The copy in the band's mirror lays the page out as the page does, all the way down, so it moves with the page.
   const layout = async (where: string) => {
     const drift = await layoutDrift(tab);
     const worst = drift.rows.filter((row) => row.off > DRIFT).slice(0, 8);
@@ -917,7 +867,7 @@ try {
       check(
         `the copy lays the page out as the page does ${where}, ${DRIFT} px at most apart`,
         false,
-        "the site's content security policy stopped the probe frame that lays the copy out, so the copy was not read: run again with --bypass-csp",
+        "the band's mirror has no document to read, so the copy was not checked: if the site has a strict content security policy, run again with --bypass-csp",
       );
       return drift;
     }
@@ -946,7 +896,7 @@ try {
   };
   const top = await layout('at the top');
   if (!target) {
-    // Each case of its own page that a picture reads otherwise, by how much it changes its block's height in the copy.
+    // Each case of its own page that the mirror may read otherwise, by how much it changes its block's height in the copy.
     const row = (id: string) => top.rows.find((one) => new RegExp(`> [a-z]+#${id}(\\.|$)`).test(one.name));
     const cases = ['pin', 'calc', 'vmax', 'vb', 'dvb', 'mh', 'tall', 'slim', 'noscript', 'dense', 'mh-layer', 'touch', 'nohover', 'touch-sheet', 'nohover-sheet', 'pending', 'pending-bare', 'pending-plain', 'video-bare', 'picked'].map((id) => {
       // The block that shows only in the copy is told by the gap it opens between its neighbors.
@@ -959,30 +909,29 @@ try {
     });
     const wrong = cases.filter((one) => one.off === null || Math.abs(one.off) > DRIFT);
     check(
-      'each case a picture reads otherwise than the frame takes the same height in the copy',
+      'each case the mirror may read otherwise than the frame takes the same height in the copy',
       wrong.length === 0,
       wrong.length === 0
         ? `${cases.length} cases as the page has them`
         : wrong.map((one) => `${one.id} ${one.off === null ? 'not found' : `${one.off > 0 ? '+' : ''}${one.off.toFixed(1)} px`}`).join(', '),
     );
-    // Its own page's string and url that hold a viewport length reach the copy as they are.
+    // Its own page's string and url that hold a viewport length reach the mirror as they are.
     const kept = await tab.evaluate(() => {
-      const picture = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLImageElement>('.underbar > img');
-      const svg = picture ? decodeURIComponent(picture.src.slice(picture.src.indexOf(',') + 1)).replaceAll('&quot;', '"') : '';
-      return {
-        string: /content:\s*\\?"100vh\\?"/.test(svg),
-        url: svg.includes("class='9vh/'"),
-        quote: /\.quote::before\s*\{[^}]*\}/.exec(svg)?.[0] ?? 'no rule',
-        rect: /rect class=[^ ]*/.exec(svg)?.[0] ?? 'no rect',
-      };
+      const mirror = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('.underbar > iframe');
+      const copyView = mirror?.contentWindow;
+      const quote = mirror?.contentDocument?.querySelector('.quote');
+      const url = mirror?.contentDocument?.querySelector('.url');
+      const content = quote && copyView ? copyView.getComputedStyle(quote, '::before').content : 'no copy';
+      const image = url && copyView ? copyView.getComputedStyle(url).backgroundImage : 'no copy';
+      return { string: content === '"100vh"', url: image.includes('9vh/'), quote: content, rect: image.slice(0, 160) };
     });
     check(
-      'a string and a url that hold a viewport length reach the copy as they are',
+      'a string and a url that hold a viewport length reach the mirror as they are',
       kept.string && kept.url,
       `content "100vh" ${kept.string ? 'kept' : `changed: ${kept.quote}`}, the url's 9vh/ ${kept.url ? 'kept' : `changed: ${kept.rect}`}`,
     );
   }
-  // And after a scroll: the picture is moved, not taken again, so each element must still lie where the page has it.
+  // And after a scroll: the mirror is scrolled with the page, so each element must still lie where the page has it.
   const downs = await tab.evaluate((fixture) => {
     const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
     const view = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow;
@@ -1006,7 +955,7 @@ try {
   if (!target) {
     const wrong = await firstFrame(tab);
     check(
-      'a new picture draws what the page shows at once: animations run, held part way, and named as the sprite names its own',
+      'the mirror shows what the page shows at once: animations run, held part way, and named as the sprite names its own',
       wrong.length === 0,
       wrong.length === 0 ? 'each case as the page shows it' : wrong.map((one) => `\n       ${one.name}: ${one.drawn} for ${one.want}`).join(''),
     );
@@ -1066,25 +1015,34 @@ try {
       );
     }
   }
-  // The looping video under the band for some turns: the cover draws each of its frames, so a turn takes no picture.
+  // The looping video under the band for some turns: a turn changes nothing in the page's document, so the mirror does not sync at each.
   const looping = spots.find((spot) => spot.name === 'loop');
   if (looping) {
     await scrollFrame(tab, looping.scroll);
+    await tab.evaluate(() => {
+      const doc = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('.underbar > iframe')?.contentDocument;
+      Reflect.set(window, 'oracleSyncs', 0);
+      if (!doc) return;
+      // Each sync replaces the mirror's body or changes what is in it: a batch with a change of children is one sync.
+      new MutationObserver((records) => {
+        if (records.some((record) => record.type === 'childList')) Reflect.set(window, 'oracleSyncs', (Reflect.get(window, 'oracleSyncs') as number) + 1);
+      }).observe(doc, { childList: true, subtree: true });
+    });
     const count = () =>
       tab.evaluate(() => {
         const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
         const view = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow as (Window & { turns?: number }) | null | undefined;
-        return { pictures: performance.getEntriesByName('devknobs underbar picture').length, turns: view?.turns ?? 0 };
+        return { syncs: (Reflect.get(window, 'oracleSyncs') as number | undefined) ?? 0, turns: view?.turns ?? 0 };
       });
     const start = await count();
     await tab.waitForTimeout(4500);
     const end = await count();
-    const pictures = end.pictures - start.pictures;
+    const syncs = end.syncs - start.syncs;
     const turns = end.turns - start.turns;
     check(
-      'loop: a looping video under the band takes no new picture at each turn',
-      turns >= 3 && pictures <= 1,
-      `${pictures} pictures over ${turns} turns`,
+      'loop: a looping video under the band makes the mirror sync no more than once',
+      turns >= 3 && syncs <= 1,
+      `${syncs} syncs over ${turns} turns`,
     );
   }
   // The frame loaded again, a new document, which asks for no address the last one was refused.
@@ -1106,12 +1064,6 @@ try {
     'each address refused CORS shows in the console once at most, the frame loaded again too',
     most <= 1,
     `${logged.length} errors and warnings in all, ${cors.length} about CORS (${corsBefore} before the reload) for ${refused.size} addresses, ${most} at most for one`,
-  );
-  // What each picture of the page cost, as knobs measures it.
-  const costs = await tab.evaluate(() => performance.getEntriesByName('devknobs underbar picture').map((entry) => entry.duration));
-  const sorted = [...costs].sort((a, b) => a - b);
-  results.push(
-    `     ${costs.length} pictures taken, median ${(sorted[Math.floor(sorted.length / 2)] ?? 0).toFixed(1)} ms, most ${(sorted.at(-1) ?? 0).toFixed(1)} ms`,
   );
   await tab.close();
 } finally {
