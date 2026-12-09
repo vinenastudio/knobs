@@ -1633,11 +1633,12 @@ describe("a foldable with no Wipe, turning copies of its bezels", () => {
       });
     });
 
-    const isBase = (fill: RecordedFill) =>
+    type GradientFill = RecordedFill & { style: FakeGradient };
+    const isBase = (fill: RecordedFill): fill is GradientFill =>
       fill.style instanceof FakeGradient && fill.style.x0 === 0 && fill.style.y0 === 0 && fill.style.x1 === 0 && fill.style.y1 === 1;
-    const isAntenna = (fill: RecordedFill) =>
+    const isAntenna = (fill: RecordedFill): fill is GradientFill =>
       fill.style instanceof FakeGradient && fill.style.x0 === 0 && fill.style.y0 === 0 && fill.style.x1 === 1 && fill.style.y1 === 0;
-    const isGlint = (fill: RecordedFill) =>
+    const isGlint = (fill: RecordedFill): fill is GradientFill =>
       fill.style instanceof FakeGradient && fill.style.x0 === 0 && fill.style.x1 === 0 && Math.abs(fill.style.y1 - fill.style.y0 - 0.32) < 1e-6;
 
     const baseFills = pen.fills.filter(isBase);
@@ -1657,7 +1658,7 @@ describe("a foldable with no Wipe, turning copies of its bezels", () => {
       if (!ref) throw new Error("missing ref");
       expect(fill.closed).toBe(true);
       expect(fill.points).toHaveLength(4);
-      expect((fill.style as FakeGradient).stops).toHaveLength(12);
+      expect(fill.style.stops).toHaveLength(12);
       fill.points.forEach(([px, py], cornerIndex) => {
         // Every corner sits strictly inside the wall canvas box.
         expect(px).toBeGreaterThanOrEqual(0);
@@ -1687,7 +1688,7 @@ describe("a foldable with no Wipe, turning copies of its bezels", () => {
     glintFills.forEach((fill, idx) => {
       const ref = litGlints[idx];
       if (!ref) throw new Error("missing glint ref");
-      const grad = fill.style as FakeGradient;
+      const grad = fill.style;
       expect(grad.y0).toBeCloseTo(ref.shine.at - 0.16, 6);
       expect(grad.y1).toBeCloseTo(ref.shine.at + 0.16, 6);
       const bright = Math.min(1, Math.round(ref.shine.strength * 0.6 * ref.lit * 1000) / 1000);
@@ -1715,9 +1716,9 @@ describe("a foldable with no Wipe, turning copies of its bezels", () => {
     if (!canvas || !pen) throw new Error("missing Duo wall canvas");
     expect(pen.fills.length).toBeGreaterThan(0);
     for (const fill of pen.fills) {
-      expect(fill.style).toBeInstanceOf(FakeGradient);
-      const grad = fill.style as FakeGradient;
-      // Satin gradient only: (0,0)->(0,1) with 8 stops — never antenna (x1=1) or glint (3 stops).
+      if (!(fill.style instanceof FakeGradient)) throw new Error("expected linear gradient");
+      const grad = fill.style;
+      // Satin gradient only: (0,0)->(0,1) with 8 stops, never antenna (x1=1) or glint (3 stops).
       expect([grad.x0, grad.y0, grad.x1, grad.y1]).toEqual([0, 0, 0, 1]);
       expect(grad.stops).toHaveLength(8);
       for (const [px, py] of fill.points) {

@@ -816,12 +816,8 @@ export function bodyOf(knobs: BodyKnobs, settled: () => void): Mock | null {
     releaseFoldShots();
     return null;
   }
-  const id = formId(knobs.device, knobs.posture);
-  const drawn = mockOf(id, knobs.orientation);
-  const bezel = bezelMock(id, knobs.orientation);
   loadOther(knobs);
-  if (!bezel?.image) return drawn;
-  const state = loadBezel(bezel.image.file, settled);
-  if (state === "ready") return bezel;
-  return state === "loading" && drawn ? placeIn(drawn, bezel) : drawn;
+  const bezel = bezelMock(formId(knobs.device, knobs.posture), knobs.orientation);
+  if (bezel?.image) loadBezel(bezel.image.file, settled);
+  return bodyNow(knobs);
 }
