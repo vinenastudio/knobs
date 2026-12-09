@@ -523,8 +523,7 @@ function wallsOf(layout: FoldLayout, outlines: Outlines, finish: Finish): { wall
   placeAt(canvas, box);
   canvas.style.display = "block";
   walls.append(canvas);
-  const raw = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
-  const pen = raw && typeof raw.moveTo === "function" && typeof raw.createLinearGradient === "function" ? raw : null;
+  const pen = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
   // The Duo's wall stays round the outline inside both its faces, its metal plain satin, as Apple's case is drawn.
   const duo = finish.wipe ? outlineWithin(outlines.inner, outlines.outer) : null;
   const fixed = duo
@@ -533,21 +532,15 @@ function wallsOf(layout: FoldLayout, outlines: Outlines, finish: Finish): { wall
   return { walls, wall: { canvas, pen, box, density, fixed, finish } };
 }
 
-/** Metallic or satin gradient across a wall strip's thickness, lit by `lit`. */
+/** Metallic or satin gradient across a wall strip's unit box (0 open rim to 1 folded rim), lit by `lit`. */
 function wallFill(
   pen: CanvasRenderingContext2D,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
   height: number,
   tone: readonly [number, number, number],
   lit: number,
   satin: boolean,
-): CanvasGradient | string {
-  const span = Math.hypot(x1 - x0, y1 - y0);
-  if (!(span > 0.05) || !Number.isFinite(span)) return satin ? rgbLit([50, 51, 56], 1, lit) : rgbLit(tone, 1, lit);
-  const grad = pen.createLinearGradient(x0, y0, x1, y1);
+): CanvasGradient {
+  const grad = pen.createLinearGradient(0, 0, 0, 1);
   const at = (px: number) => Math.max(0, Math.min(0.49, px / Math.max(1, height)));
   if (satin) {
     const r0 = at(0.8);
@@ -597,7 +590,7 @@ function copiesOf(layout: FoldLayout, open: Face, closed: Face, pictures: Pictur
   const outer = leafOf(closed, pictures.closed, sides.outer, across, finish.wipe);
   const outlines = outlinesOf(layout, open, closed);
   const { walls, wall } = wallsOf(layout, outlines, finish);
-  // The Duo's copies stand in for its frames, cut at the hinge only, as Apple's case is drawn; the others are cut to the solid's outline as they turn.
+  // The Duo's copies stand in for its frames, cut at the hinge only, as Apple's case is drawn; the others keep a static outline clip and stretch onto the solid as they turn.
   inner.node.style.clipPath = finish.wipe ? layout.clip : outlineClip(outlines.inner, pivots.inner, across, "inner", 1, undefined, BUTTON_ROOM);
   inner.veil.style.clipPath = layout.clip;
   for (const node of [inner.node, inner.veil]) node.style.transformOrigin = layout.origins.inner;
@@ -747,8 +740,8 @@ function sync(going: Going, open: number): void {
  * Show a copy of a side of the half that turns as it stands, turned with
  * `transform` as `frame` has it, lit and blurred as the hinge `open` of the
  * way open has it, its screen `shown` of the way over the frame's own. With
- * no Wipe its page turns with it, crisp, and it is stretched onto the
- * solid's outline and cut to it as `fit` has it; the Duo's is neither.
+ * no Wipe its page turns with it, crisp, stretched onto the solid's outline as
+ * `stretch` has it while its outline clip stays static; the Duo's is neither.
  */
 function stand(
   leaf: Leaf,
@@ -829,57 +822,54 @@ function raise(copies: Copies, layout: FoldLayout, open: number, over: boolean, 
     // Front-facing check matching css `backface-visibility: hidden` (positive shoelace area).
     const area = a.x * b.y - b.x * a.y + b.x * c.y - c.x * b.y + c.x * d.y - d.x * c.y + d.x * a.y - a.x * d.y;
     if (area <= 0) return;
+    const ax = b.x - a.x;
+    const ay = b.y - a.y;
+    const dx = d.x - a.x;
+    const dy = d.y - a.y;
+    if (Math.abs(ax * dy - ay * dx) <= 1e-9) return;
     const lit = wallLight(layout, piece, degrees, over);
-    const mx0 = (a.x + b.x) / 2;
-    const my0 = (a.y + b.y) / 2;
-    const mx1 = (d.x + c.x) / 2;
-    const my1 = (d.y + c.y) / 2;
+    pen.setTransform(density, 0, 0, density, -box.x * density, -box.y * density);
     pen.beginPath();
     pen.moveTo(a.x, a.y);
     pen.lineTo(b.x, b.y);
     pen.lineTo(c.x, c.y);
     pen.lineTo(d.x, d.y);
     pen.closePath();
-    pen.fillStyle = wallFill(pen, mx0, my0, mx1, my1, drawn.height, finish.metal, lit, !slab);
+    // Map unit box [0,1]x[0,1] onto this strip so gradient bands follow the rims instead of cutting diagonally in screen space.
+    pen.setTransform(
+      ax * density,
+      ay * density,
+      dx * density,
+      dy * density,
+      (a.x - box.x) * density,
+      (a.y - box.y) * density,
+    );
+    pen.fillStyle = wallFill(pen, drawn.height, finish.metal, lit, !slab);
     pen.fill();
     if (!slab) return;
     if (ANTENNA.includes(index)) {
       const half = Math.min(0.45, 0.8 / Math.max(1, drawn.width));
-      const t0 = 0.5 - half;
-      const t1 = 0.5 + half;
-      const mix = (u: Point, v: Point, t: number): Point => ({ x: u.x + (v.x - u.x) * t, y: u.y + (v.y - u.y) * t });
-      const a0 = mix(a, b, t0);
-      const a1 = mix(a, b, t1);
-      const d1 = mix(d, c, t1);
-      const d0 = mix(d, c, t0);
-      pen.beginPath();
-      pen.moveTo(a0.x, a0.y);
-      pen.lineTo(a1.x, a1.y);
-      pen.lineTo(d1.x, d1.y);
-      pen.lineTo(d0.x, d0.y);
-      pen.closePath();
       const tone = finish.metal;
       const ch = (value: number) => Math.max(0, Math.min(255, Math.round(value * 0.55 * lit)));
-      pen.fillStyle = `rgba(${ch(tone[0])}, ${ch(tone[1])}, ${ch(tone[2])}, 0.92)`;
+      const matte = `rgba(${ch(tone[0])}, ${ch(tone[1])}, ${ch(tone[2])}, 0.92)`;
+      const band = pen.createLinearGradient(0, 0, 1, 0);
+      band.addColorStop(0, "rgba(0, 0, 0, 0)");
+      band.addColorStop(0.5 - half, "rgba(0, 0, 0, 0)");
+      band.addColorStop(0.5 - half, matte);
+      band.addColorStop(0.5 + half, matte);
+      band.addColorStop(0.5 + half, "rgba(0, 0, 0, 0)");
+      band.addColorStop(1, "rgba(0, 0, 0, 0)");
+      pen.fillStyle = band;
       pen.fill();
     }
     const shine = wallShine(layout, piece, degrees, over);
-    if (shine.strength >= 0.01 && Math.hypot(mx1 - mx0, my1 - my0) > 0.05) {
+    if (shine.strength >= 0.01) {
       const spread = 0.16;
-      const s0 = Math.max(0, Math.min(1, shine.at - spread));
-      const s1 = Math.max(0, Math.min(1, shine.at));
-      const s2 = Math.max(0, Math.min(1, shine.at + spread));
-      const bright = Math.round(shine.strength * 0.6 * 1000) / 1000;
-      const glint = pen.createLinearGradient(mx0, my0, mx1, my1);
-      glint.addColorStop(s0, "rgba(255, 255, 255, 0)");
-      glint.addColorStop(s1, `rgba(255, 255, 255, ${bright})`);
-      glint.addColorStop(s2, "rgba(255, 255, 255, 0)");
-      pen.beginPath();
-      pen.moveTo(a.x, a.y);
-      pen.lineTo(b.x, b.y);
-      pen.lineTo(c.x, c.y);
-      pen.lineTo(d.x, d.y);
-      pen.closePath();
+      const bright = Math.min(1, Math.round(shine.strength * 0.6 * lit * 1000) / 1000);
+      const glint = pen.createLinearGradient(0, shine.at - spread, 0, shine.at + spread);
+      glint.addColorStop(0, "rgba(255, 255, 255, 0)");
+      glint.addColorStop(0.5, `rgba(255, 255, 255, ${bright})`);
+      glint.addColorStop(1, "rgba(255, 255, 255, 0)");
       pen.fillStyle = glint;
       pen.fill();
     }

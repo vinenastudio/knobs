@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { bezelFiles, bezelUrlsModule, FOLD_FOLDER, foldShotsIn, foldShotsOf } from "../scripts/bezelurls";
-import { BEZELS, type Bezel, bezelMock, bezelUrl, densityOf, loadAll, loadBezel } from "../src/engine/bezels";
+import { BEZELS, type Bezel, bezelMock, bezelUrl, bodyNow, densityOf, loadAll, loadBezel } from "../src/engine/bezels";
 import { BEZEL_URLS, DUO_FOLD } from "../src/engine/bezelurls";
 import { SCREENS, screenOf, turn } from "../src/engine/devices";
 import { mockOf, placeIn } from "../src/engine/mock";
@@ -421,6 +421,24 @@ describe("loadBezel", () => {
     } finally {
       if (original) BEZEL_URLS[file] = original;
     }
+  });
+
+  test("bodyNow reads current bezel state with no side effects", async () => {
+    const asked: string[] = [];
+    fakeImage((src) => asked.push(src) > 0);
+    const knobs = { mock: true, device: "galaxy-z-fold-8", orientation: "portrait" as const, posture: "closed" as const };
+    // Before any load starts, bodyNow starts no Image load and returns the drawn mock.
+    const before = bodyNow(knobs);
+    expect(asked).toHaveLength(0);
+    expect(before?.image).toBeUndefined();
+    // Once loaded via loadBezel, bodyNow returns the bezel mock without starting any further loads.
+    expect(loadBezel("galaxy-z-fold-8-closed.webp", () => {})).toBe("loading");
+    await Bun.sleep(0);
+    const countAfterLoad = asked.length;
+    const after = bodyNow(knobs);
+    expect(after?.image?.file).toBe("galaxy-z-fold-8-closed.webp");
+    expect(asked).toHaveLength(countAfterLoad);
+    expect(bodyNow({ ...knobs, mock: false })).toBeNull();
   });
 });
 

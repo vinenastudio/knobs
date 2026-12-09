@@ -1,9 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { bezelMock, bodyOf, foldShots, loadFoldShots, restFoldShots, SHOTS_KEPT } from "../src/engine/bezels";
 import { DUO_FOLD } from "../src/engine/bezelurls";
+import { deviceOf } from "../src/engine/devices";
 import {
   FOLD_TIME,
   FOLD_WAIT,
+  foldLayout,
   HINGE_CATCH_UP,
   HINGE_STEP,
   hingeAfter,
@@ -13,6 +15,18 @@ import {
   SHOTS_AROUND,
   SHOTS_FADE,
 } from "../src/engine/fold";
+import {
+  ANTENNA,
+  lipped,
+  mat4Point,
+  outlineOf,
+  slabAt,
+  slabWalls,
+  wallLight,
+  wallMatrix,
+  wallShine,
+} from "../src/engine/foldslab";
+import { corners } from "../src/engine/mockdraw";
 import {
   finishFold,
   foldLabel,
@@ -149,23 +163,83 @@ class FakeBitmap {
   }
 }
 
-/** What a canvas draws: each picture since it was last cleared, and where its first piece went, in the canvas's px. */
+/** A linear gradient recorded on `FakePen`, with its endpoints and stops in order. */
+class FakeGradient {
+  readonly stops: { offset: number; color: string }[] = [];
+
+  constructor(
+    readonly x0: number,
+    readonly y0: number,
+    readonly x1: number,
+    readonly y1: number,
+  ) {}
+
+  addColorStop(offset: number, color: string): void {
+    this.stops.push({ offset, color });
+  }
+}
+
+/** One filled polygon recorded on `FakePen`: its vertices in canvas px, active style, and CTM at `fill()`. */
+interface RecordedFill {
+  points: [number, number][];
+  closed: boolean;
+  style: FakeGradient | string;
+  transform: [number, number, number, number, number, number];
+}
+
+/** What a canvas draws: each picture and filled path since it was last cleared, in the canvas's px. */
 class FakePen {
   globalAlpha = 1;
+  fillStyle: FakeGradient | string = "";
   drawn: { src: string; alpha: number; at: [number, number] }[] = [];
+  fills: RecordedFill[] = [];
+  #ctm: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
+  #path: [number, number][] = [];
+  #closed = false;
 
   clearRect(): void {
     this.drawn = [];
+    this.fills = [];
   }
 
   /** What a rough picture of a page is painted with, which draws nothing here. */
   fillRect(): void {}
-  setTransform(): void {}
-  beginPath(): void {}
+  setTransform(a = 1, b = 0, c = 0, d = 1, e = 0, f = 0): void {
+    this.#ctm = [a, b, c, d, e, f];
+  }
+  beginPath(): void {
+    this.#path = [];
+    this.#closed = false;
+  }
+  moveTo(x: number, y: number): void {
+    this.#path.push(this.#map(x, y));
+  }
+  lineTo(x: number, y: number): void {
+    this.#path.push(this.#map(x, y));
+  }
+  closePath(): void {
+    this.#closed = true;
+  }
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): FakeGradient {
+    return new FakeGradient(x0, y0, x1, y1);
+  }
+  fill(): void {
+    this.fills.push({
+      points: this.#path.map(([x, y]) => [x, y]),
+      closed: this.#closed,
+      style: this.fillStyle,
+      transform: [...this.#ctm],
+    });
+  }
   rect(): void {}
   clip(): void {}
   save(): void {}
   restore(): void {}
+
+  #map(x: number, y: number): [number, number] {
+    const [a, b, c, d, e, f] = this.#ctm;
+    return [a * x + c * y + e, b * x + d * y + f];
+  }
 
   drawImage(bitmap: FakeBitmap, ...args: number[]): void {
     // As a browser does, drawing a picture let go of.
@@ -1478,6 +1552,181 @@ describe("a foldable with no Wipe, turning copies of its bezels", () => {
     // During handover on non-Wipe foldables, black screen backing stays at opacity 0 so window fade never double-darkens.
     expect(handoverScreenOpacities.length).toBeGreaterThan(0);
     expect(handoverScreenOpacities.every((opacity) => opacity === "0")).toBe(true);
+  });
+
+  test("fills every front-facing wall quad at wallMatrix corners inside the canvas box, with unit-box gradients and lit unclamped glints", () => {
+    const FOLD7 = { ...BASE, device: "galaxy-z-fold-7" } as const;
+    const FOLD7_SHUT: ViewportValue = { ...FOLD7, posture: "closed", orientation: "portrait", width: 396, height: 874 };
+    const FOLD7_OPEN: ViewportValue = { ...FOLD7, posture: "open", orientation: "landscape", width: 794, height: 874 };
+    const fold7Scene = (): FoldScene => ({
+      ...sceneOf(),
+      screenRect: () => ({ x: 100, y: 100, width: 396 / 2, height: 874 / 2 }),
+      body: (value) => bezelMock(value.posture === "open" ? "galaxy-z-fold-7-open" : "galaxy-z-fold-7-closed", value.orientation),
+    });
+
+    const targetOpen = 0.7;
+    let drawnOpen = 0;
+    const unwatch = watchHinge((at) => {
+      drawnOpen = at;
+    });
+    foldDevice(FOLD7_SHUT, FOLD7_OPEN, fold7Scene(), (value) => {
+      drawn.push(value);
+      unit.style.setProperty("transform", "translate(0px, 0px) scale(0.5)");
+    }, true);
+    scrubFold(targetOpen);
+    play(2000);
+    unwatch();
+
+    expect(drawnOpen).toBeCloseTo(targetOpen, 2);
+    const [, , walls] = placed();
+    const canvas = walls?.children[0];
+    const pen = canvas?.pen;
+    expect(canvas).toBeDefined();
+    expect(pen).not.toBeNull();
+    if (!canvas || !pen) throw new Error("missing wall canvas");
+    expect(pen.fills.length).toBeGreaterThan(0);
+
+    // Build the exact reference layout and wall geometry for Fold 7 at `degrees`.
+    const degrees = 180 * (1 - drawnOpen);
+    const closedBody = bezelMock("galaxy-z-fold-7-closed", "portrait");
+    const openBody = bezelMock("galaxy-z-fold-7-open", "landscape");
+    const device = deviceOf("galaxy-z-fold-7");
+    if (!closedBody || !openBody || !device) throw new Error("missing Fold 7");
+    const layout = foldLayout(
+      { body: closedBody, size: { width: 396, height: 874 }, screen: { x: 100, y: 100, width: 198, height: 437 } },
+      { body: openBody, size: { width: 794, height: 874 }, screen: { x: 100, y: 100, width: 397, height: 437 } },
+      true,
+      device.thickness,
+      true,
+    );
+    const inner = outlineOf(openBody.body, corners(openBody.bodyRadius), layout.pivots.inner, true, "inner");
+    const outer = outlineOf(closedBody.body, corners(closedBody.bodyRadius), layout.pivots.outer, true, "outer");
+    const slab = slabAt(inner, outer, degrees);
+    const rim = degrees < 90 ? "inner" : "outer";
+    const pieces = slabWalls(slab.outline, slab.outline, layout.thickness, true);
+
+    const boxLeft = Number.parseFloat(style(canvas, "left"));
+    const boxTop = Number.parseFloat(style(canvas, "top"));
+    const boxWidth = Number.parseFloat(style(canvas, "width"));
+    const density = canvas.width / boxWidth;
+
+    const expected: { index: number; corners: [number, number][]; lit: number; shine: { at: number; strength: number } }[] = [];
+    pieces.forEach((piece, index) => {
+      const pieceDrawn = lipped(piece, 1, rim);
+      if (pieceDrawn.width <= 1e-6 || pieceDrawn.height <= 1e-6) return;
+      const matrix = wallMatrix(layout, pieceDrawn, degrees);
+      const pts = [
+        mat4Point(matrix, [0, 0, 0]),
+        mat4Point(matrix, [pieceDrawn.width, 0, 0]),
+        mat4Point(matrix, [pieceDrawn.width, pieceDrawn.height, 0]),
+        mat4Point(matrix, [0, pieceDrawn.height, 0]),
+      ];
+      const [a, b, c, d] = pts;
+      if (!a || !b || !c || !d) return;
+      const area = a.x * b.y - b.x * a.y + b.x * c.y - c.x * b.y + c.x * d.y - d.x * c.y + d.x * a.y - a.x * d.y;
+      if (area <= 0) return;
+      expected.push({
+        index,
+        corners: pts.map((pt) => [pt.x, pt.y]),
+        lit: wallLight(layout, piece, degrees, false),
+        shine: wallShine(layout, piece, degrees, false),
+      });
+    });
+
+    const isBase = (fill: RecordedFill) =>
+      fill.style instanceof FakeGradient && fill.style.x0 === 0 && fill.style.y0 === 0 && fill.style.x1 === 0 && fill.style.y1 === 1;
+    const isAntenna = (fill: RecordedFill) =>
+      fill.style instanceof FakeGradient && fill.style.x0 === 0 && fill.style.y0 === 0 && fill.style.x1 === 1 && fill.style.y1 === 0;
+    const isGlint = (fill: RecordedFill) =>
+      fill.style instanceof FakeGradient && fill.style.x0 === 0 && fill.style.x1 === 0 && Math.abs(fill.style.y1 - fill.style.y0 - 0.32) < 1e-6;
+
+    const baseFills = pen.fills.filter(isBase);
+    const antennaFills = pen.fills.filter(isAntenna);
+    const glintFills = pen.fills.filter(isGlint);
+
+    // Only front-facing pieces are filled, one base fill each, plus antenna breaks and glints.
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected.length).toBeLessThan(pieces.length);
+    expect(baseFills).toHaveLength(expected.length);
+    expect(baseFills.length + antennaFills.length + glintFills.length).toBe(pen.fills.length);
+    expect(antennaFills.length).toBe(expected.filter((item) => ANTENNA.includes(item.index)).length);
+    expect(glintFills.length).toBe(expected.filter((item) => item.shine.strength >= 0.01).length);
+
+    baseFills.forEach((fill, idx) => {
+      const ref = expected[idx];
+      if (!ref) throw new Error("missing ref");
+      expect(fill.closed).toBe(true);
+      expect(fill.points).toHaveLength(4);
+      expect((fill.style as FakeGradient).stops).toHaveLength(12);
+      fill.points.forEach(([px, py], cornerIndex) => {
+        // Every corner sits strictly inside the wall canvas box.
+        expect(px).toBeGreaterThanOrEqual(0);
+        expect(px).toBeLessThanOrEqual(canvas.width);
+        expect(py).toBeGreaterThanOrEqual(0);
+        expect(py).toBeLessThanOrEqual(canvas.height);
+        // Converted back to layout space, every corner matches wallMatrix exactly.
+        const [rx, ry] = ref.corners[cornerIndex] ?? [NaN, NaN];
+        expect(px / density + boxLeft).toBeCloseTo(rx, 3);
+        expect(py / density + boxTop).toBeCloseTo(ry, 3);
+      });
+      // Unit-box affine transform maps (0,0)->a, (1,0)->b, (0,1)->d in canvas px.
+      const [ta, tb, tc, td, te, tf] = fill.transform;
+      const [a, b, , d] = fill.points;
+      if (!a || !b || !d) throw new Error("missing quad corners");
+      expect(te).toBeCloseTo(a[0], 3);
+      expect(tf).toBeCloseTo(a[1], 3);
+      expect(ta + te).toBeCloseTo(b[0], 3);
+      expect(tb + tf).toBeCloseTo(b[1], 3);
+      expect(tc + te).toBeCloseTo(d[0], 3);
+      expect(td + tf).toBeCloseTo(d[1], 3);
+    });
+
+    // Glints run unclamped (0, at - 0.16) -> (0, at + 0.16) and dim by `lit` (capped at 1).
+    const litGlints = expected.filter((item) => item.shine.strength >= 0.01);
+    expect(litGlints.length).toBeGreaterThan(0);
+    glintFills.forEach((fill, idx) => {
+      const ref = litGlints[idx];
+      if (!ref) throw new Error("missing glint ref");
+      const grad = fill.style as FakeGradient;
+      expect(grad.y0).toBeCloseTo(ref.shine.at - 0.16, 6);
+      expect(grad.y1).toBeCloseTo(ref.shine.at + 0.16, 6);
+      const bright = Math.min(1, Math.round(ref.shine.strength * 0.6 * ref.lit * 1000) / 1000);
+      expect(grad.stops).toEqual([
+        { offset: 0, color: "rgba(255, 255, 255, 0)" },
+        { offset: 0.5, color: `rgba(255, 255, 255, ${bright})` },
+        { offset: 1, color: "rgba(255, 255, 255, 0)" },
+      ]);
+    });
+  });
+
+  test("Duo fallback wall draws only satin fills inside the canvas box, with no glint or antenna breaks", () => {
+    foldDevice(SHUT, OPEN, sceneOf(), (value) => {
+      drawn.push(value);
+      unit.style.setProperty("transform", "translate(0px, 0px) scale(0.5)");
+    }, true);
+    scrubFold(0.5);
+    play(2000);
+
+    const walls = placed().at(-1);
+    const canvas = walls?.children[0];
+    const pen = canvas?.pen;
+    expect(canvas).toBeDefined();
+    expect(pen).not.toBeNull();
+    if (!canvas || !pen) throw new Error("missing Duo wall canvas");
+    expect(pen.fills.length).toBeGreaterThan(0);
+    for (const fill of pen.fills) {
+      expect(fill.style).toBeInstanceOf(FakeGradient);
+      const grad = fill.style as FakeGradient;
+      // Satin gradient only: (0,0)->(0,1) with 8 stops — never antenna (x1=1) or glint (3 stops).
+      expect([grad.x0, grad.y0, grad.x1, grad.y1]).toEqual([0, 0, 0, 1]);
+      expect(grad.stops).toHaveLength(8);
+      for (const [px, py] of fill.points) {
+        expect(px).toBeGreaterThanOrEqual(0);
+        expect(px).toBeLessThanOrEqual(canvas.width);
+        expect(py).toBeGreaterThanOrEqual(0);
+        expect(py).toBeLessThanOrEqual(canvas.height);
+      }
+    }
   });
 
   test("keeps foldLabel synced to the committed posture during slider scrub, half-open rest, unfold, and fold", () => {

@@ -1,7 +1,7 @@
 import type { KnobsState, DprValue, SideValue, ZoomValue } from "../types";
 import { hushOnce } from "../requests/quiet";
 import * as address from "./address";
-import { bezelMock, bezelUrl, bodyOf, loadBezel } from "./bezels";
+import { bezelMock, bezelUrl, bodyNow, bodyOf, loadBezel } from "./bezels";
 import { type BrowserLayer, createBrowser, readLook } from "./browserdraw";
 import { barsOf, layoutOf, viewportOf } from "./browserui";
 import { deviceOf, formId, formOf, hasTouch } from "./devices";
@@ -790,6 +790,12 @@ function bodyFor(value: ViewportValue): Mock | null {
   return body && over && openUpright(shapeOf(value)) ? flipMock(body) : body;
 }
 
+/** The body currently available around the frame for `value`, with no side effects. */
+function bodyShown(value: ViewportValue): Mock | null {
+  const body = bodyNow(value);
+  return body && over && openUpright(shapeOf(value)) ? flipMock(body) : body;
+}
+
 /** Is the open Duo's case held the other way up, as it is unfolded from its cover held across? For the session only. */
 let over = false;
 
@@ -816,6 +822,40 @@ function resize(): void {
   drawLayout(true);
 }
 
+interface FrameLayout {
+  mock: Mock | null;
+  place: Fit;
+  bars: ReturnType<typeof barsOf>;
+  page: Rect | null;
+  auto: boolean;
+}
+
+/**
+ * Fit, browser bars, and inner page rect for `value` in `size`. Pure by
+ * default (`bodyShown`); `drawLayout` passes the live `bodyFor` mock so image
+ * loads and fold-shot warming run only when drawing the frame itself.
+ */
+function frameFor(
+  value: ViewportValue,
+  size: { width: number; height: number },
+  mock: Mock | null = bodyShown(value),
+): FrameLayout {
+  const place = fit(value, size, {
+    frameZoom: zoomFor(value.dpr),
+    aside: asideOf(value.panel),
+    side: value.panel.side,
+    mock: mock?.inset,
+    ratio: window.devicePixelRatio,
+  });
+  const device = formOf(value.device, value.posture);
+  const layout = device ? layoutOf(device.id, value.browser) : null;
+  const auto = value.bars === "auto";
+  const min = value.bars === "minimized" || (auto && browser?.minimized() === true);
+  const bars = device ? barsOf(device, value.orientation, layout, min, value.edgeToEdge) : null;
+  const page = bars && device ? viewportOf(device, value.orientation, layout, min, value.edgeToEdge) : null;
+  return { mock, place, bars, page, auto };
+}
+
 /**
  * Draw the top readout and zoom control for `value`, which stays on the
  * committed posture while a fold swaps the underlying frame for compositing.
@@ -823,28 +863,10 @@ function resize(): void {
 function showReadout(
   value: ViewportValue,
   size: { width: number; height: number },
-  computed?: { place: Fit; page: Rect | null },
+  { place, page }: Pick<FrameLayout, "place" | "page">,
 ): void {
   if (!readout || !caption) return;
   readout.hidden = !hasStrip(value);
-  let place = computed?.place;
-  let page = computed?.page ?? null;
-  if (!place) {
-    const mock = bodyFor(value);
-    place = fit(value, size, {
-      frameZoom: zoomFor(value.dpr),
-      aside: asideOf(value.panel),
-      side: value.panel.side,
-      mock: mock?.inset,
-      ratio: window.devicePixelRatio,
-    });
-    const device = formOf(value.device, value.posture);
-    const layout = device ? layoutOf(device.id, value.browser) : null;
-    const auto = value.bars === "auto";
-    const min = value.bars === "minimized" || (auto && browser?.minimized() === true);
-    const bars = device ? barsOf(device, value.orientation, layout, min, value.edgeToEdge) : null;
-    page = bars && device ? viewportOf(device, value.orientation, layout, min, value.edgeToEdge) : null;
-  }
   const knobs = { ...value, dpr: zoomWorks ? value.dpr : "system" };
   caption.textContent = label(place, knobs, page ?? place);
   showZoom(place, value.zoom);
@@ -859,26 +881,12 @@ function drawLayout(refresh: boolean): void {
   putMat(letterbox, current.mat);
   makeRoom();
   const size = stageSize();
-  const aside = asideOf(current.panel);
-  const mock = bodyFor(current);
-  const place = fit(current, size, {
-    frameZoom: zoomFor(current.dpr),
-    aside,
-    side: current.panel.side,
-    mock: mock?.inset,
-    ratio: window.devicePixelRatio,
-  });
+  const laid = frameFor(current, size, bodyFor(current));
+  const { mock, place, bars, page, auto } = laid;
   drawn = place;
   drawnAt(placeKey(origin(place, size), place.transform));
-  const device = formOf(current.device, current.posture);
-  const layout = device ? layoutOf(device.id, current.browser) : null;
-  const auto = current.bars === "auto";
-  const min = current.bars === "minimized" || (auto && browser?.minimized() === true);
-  const edge = current.edgeToEdge;
-  const bars = device ? barsOf(device, current.orientation, layout, min, edge) : null;
-  const page = bars && device ? viewportOf(device, current.orientation, layout, min, edge) : null;
   const shown = foldLabel();
-  showReadout(shown ?? current, size, shown ? undefined : { place, page });
+  showReadout(shown ?? current, size, shown ? frameFor(shown, size) : laid);
   // A fitted frame never scrolls, so no rounding can bring a scrollbar.
   stage.style.overflow = current.zoom === "fit" ? "hidden" : "";
   frame.style.zoom = place.zoom === 1 ? "" : String(place.zoom);
@@ -1115,7 +1123,10 @@ export function foldDevice(value: ViewportValue, held = false): boolean {
   touchDot?.rest();
   const started = foldIn(current, value, foldScene(), draw, held);
   const shown = foldLabel();
-  if (shown && letterbox && stage) showReadout(shown, stageSize());
+  if (shown && letterbox && stage) {
+    const size = stageSize();
+    showReadout(shown, size, frameFor(shown, size));
+  }
   return started;
 }
 
@@ -1534,7 +1545,10 @@ export function apply(value: ViewportValue): void {
       // The fold goes on, and the frame takes the other knobs once it is there.
       holdFold(value);
       const shown = foldLabel();
-      if (shown && letterbox && stage) showReadout(shown, stageSize());
+      if (shown && letterbox && stage) {
+        const size = stageSize();
+        showReadout(shown, size, frameFor(shown, size));
+      }
       return;
     }
     if (bends) {

@@ -190,6 +190,9 @@ export function unstretchPair([out, along]: Pair, stretch: Stretch): Pair {
   return [out / stretch.out, (along - stretch.shift) / stretch.along];
 }
 
+/** How many segments each rounded corner of a face's css clip path uses: keeps chord error under 0.04 px with far fewer vertices than wall sampling. */
+const CLIP_CORNER = 24;
+
 /**
  * A face cut to `outline`, as a css `polygon` in its own css px, the face
  * stretched as `stretch` has it: so once stretched, it is cut to the outline
@@ -197,9 +200,6 @@ export function unstretchPair([out, along]: Pair, stretch: Stretch): Pair {
  * further, which holds nothing of the body but its buttons, so they stay on
  * it as it turns. Its hinge side goes `past` px past the hinge.
  */
-/** How many segments each rounded corner of a face's css clip path uses: keeps chord error under 0.04 px with far fewer vertices than wall sampling. */
-const CLIP_CORNER = 24;
-
 export function outlineClip(
   outline: Outline,
   pivot: Point,
@@ -403,11 +403,6 @@ export function wallMatrix(layout: FoldLayout, wall: Wall, degrees: number, box:
     ...origin, 1,
   ];
   return mat4Mul(slabMatrix(layout, degrees), own);
-}
-
-/** A matrix as css `matrix3d`, each number to a millionth of its size. */
-export function matrix3d(matrix: Mat4): string {
-  return `matrix3d(${matrix.map((value) => Number(value.toPrecision(7))).join(", ")})`;
 }
 
 /**

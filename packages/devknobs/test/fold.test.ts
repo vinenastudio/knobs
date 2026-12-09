@@ -71,7 +71,7 @@ import {
   wipeAmount,
   wipeLight,
 } from "../src/engine/fold";
-import { cross, mat4Point, matrix3d, outlineOf, outlinePoints, slabMatrix, slabWalls, wallLight, wallMatrix } from "../src/engine/foldslab";
+import { cross, mat4Point, outlineOf, outlinePoints, slabMatrix, slabWalls, wallLight, wallMatrix } from "../src/engine/foldslab";
 import { bezelMock } from "../src/engine/bezels";
 import { caseOver, flipFace, flipMock, flipPoint } from "../src/engine/foldflip";
 import { blurAt, freeOf, screenLook } from "../src/engine/foldgl";
@@ -567,9 +567,6 @@ describe("the half that turns as a solid", () => {
       near(mat4Point(matrix, [wall.width, wall.height, 0]), mat4Point(slabMatrix(layout, 63), [corner[0] ?? 0, corner[1] ?? 0, corner[2] ?? 0]), 6);
       expect(Math.abs(wall.origin[2] - 13.5) < 1e-9 || Math.abs(wall.origin[2] + 13.5) < 1e-9).toBe(true);
     }
-    const [first] = walls;
-    if (!first) throw new Error("no walls");
-    expect(matrix3d(wallMatrix(layout, first, 63))).toMatch(/^matrix3d\((-?[\d.e-]+, ){15}-?[\d.e-]+\)$/);
   });
 
   test("lights a piece by how it faces the lamp at the upper left, the other way round laid out turned over", () => {

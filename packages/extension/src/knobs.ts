@@ -164,3 +164,25 @@ export function patchOf(state: KnobState): KnobsStatePatch {
     transparency,
   };
 }
+
+/**
+ * The patch to apply when a `state` message arrives from the extension's
+ * worker, or `null` when nothing changed. When the extension's asset base URL
+ * arrives while a device is already active, returns `{}` so layout re-runs
+ * and retries any bezel load that failed before the base URL was set.
+ */
+export function statePatchOnMessage(
+  next: KnobState,
+  current: KnobState,
+  prevBase: unknown,
+  nextBase: string | undefined,
+  device: string,
+): KnobsStatePatch | null {
+  if (!sameState(next, current)) {
+    return patchOf(next);
+  }
+  if (prevBase !== nextBase && Boolean(nextBase) && device !== 'none') {
+    return {};
+  }
+  return null;
+}

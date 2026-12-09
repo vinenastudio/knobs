@@ -561,8 +561,6 @@ interface ShotsLoad {
   pending: boolean;
   /** How far open the Duo shown rests, 0 shut or 1 open, or null where none is shown in its bezels. */
   rest: number | null;
-  /** Addresses tried for the first frame when this load began, so a later base URL can retry a failed load. */
-  tried: Set<string>;
 }
 
 let shotsLoad: ShotsLoad | null = null;
@@ -572,18 +570,12 @@ export const SHOTS_KEPT = 4000;
 
 /**
  * Load every frame of the Duo's fold and its half that stays, once, so they
- * are in the browser when a fold wants them. Retries if a failed load later
- * gains a new address (e.g. once the extension base URL arrives).
+ * are in the browser when a fold wants them.
  */
 export function loadFoldShots(): void {
   // Nothing to load or draw them with: try again later.
-  if (!DUO_FOLD || typeof Image === "undefined" || typeof createImageBitmap !== "function") return;
+  if (shotsLoad || !DUO_FOLD || typeof Image === "undefined" || typeof createImageBitmap !== "function") return;
   const files = [...DUO_FOLD.frames.map((shot) => shot.file), ...DUO_FOLD.stills.map((still) => still.file)];
-  const first = files[0];
-  if (shotsLoad?.state === "failed" && first && urlsOf(first).some((url) => !shotsLoad?.tried.has(url))) {
-    shotsLoad = null;
-  }
-  if (shotsLoad) return;
   const started: ShotsLoad = {
     state: "loading",
     images: [],
@@ -594,7 +586,6 @@ export function loadFoldShots(): void {
     held: false,
     pending: false,
     rest: null,
-    tried: new Set(first ? urlsOf(first) : []),
   };
   shotsLoad = started;
   loadAll(files).then(
@@ -796,6 +787,22 @@ function loadOther(knobs: BodyKnobs): void {
   if (!from || !to) return;
   const image = bezelMock(to.id, foldOrientation(from, to, knobs.orientation))?.image;
   if (image) loadBezel(image.file, () => {});
+}
+
+/**
+ * The body currently available around the frame for `knobs`, with no side
+ * effects: starts no loads and does not touch the fold shots cache. Used when
+ * reading layout geometry alone, such as for the top readout.
+ */
+export function bodyNow(knobs: BodyKnobs): Mock | null {
+  if (!knobs.mock) return null;
+  const id = formId(knobs.device, knobs.posture);
+  const drawn = mockOf(id, knobs.orientation);
+  const bezel = bezelMock(id, knobs.orientation);
+  if (!bezel?.image) return drawn;
+  const state = loads.get(bezel.image.file)?.state;
+  if (state === "ready") return bezel;
+  return state === "loading" && drawn ? placeIn(drawn, bezel) : drawn;
 }
 
 /**
