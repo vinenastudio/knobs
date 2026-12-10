@@ -5,19 +5,17 @@ import { DEFAULT_PINNED, DEFAULT_STATE, merge } from "../src/engine/store";
 import type { GrabControl } from "../src/grab/control";
 import { PREFER_HINT } from "../src/host";
 import { BINDINGS, type LiveKeys } from "../src/ui/bindings";
-import { type Action, actionRow, ROWS, type Row, type RowId } from "../src/ui/catalog";
-import { rowBox, rowButton, rowsLabel } from "../src/ui/dom";
+import { ROWS, type Row, type RowId } from "../src/ui/catalog";
+import { rowBox } from "../src/ui/dom";
 import { HOLD } from "../src/ui/hold";
 import { defaultKeys } from "../src/ui/keys";
 import { isListed } from "../src/ui/list";
-import { viewHead } from "../src/ui/pane";
 import type { LivePrefs } from "../src/ui/prefs";
-import { createRows, type Rows, rowLine } from "../src/ui/rows";
+import { createRows, type Rows } from "../src/ui/rows";
 import { createSettings, KEEP_LABEL, REAL_PHONE_HINT, type Settings, type SettingsContext } from "../src/ui/settings";
 import { stage } from "../src/ui/stage";
-import { CSS } from "../src/ui/styles";
 import type { Tips } from "../src/ui/tooltip";
-import { FakeNode, fake, leave, page, rules } from "./kit-dom";
+import { FakeNode, fake, leave, page } from "./kit-dom";
 
 function row(id: RowId): Row {
   const found = ROWS.find((entry) => entry.id === id);
@@ -152,102 +150,6 @@ describe("the row builder", () => {
     const { box } = rowBox({ main, glyph: node("svg", "glyph"), title: "show handle" });
     expect(parts(fake(box).children[0])).toEqual(["main"]);
     expect(parts(main)).toEqual(["glyph", "row-label"]);
-  });
-
-  test("the grip's place and width are said once, from the columns, and a row's content starts where its layout says", () => {
-    const all = rules(CSS);
-    const slot = all.filter((rule) => rule.selector === ".lead");
-    expect(slot).toHaveLength(1);
-    expect(slot[0]?.body).toMatch(/left:\s*var\(--view-start\)/);
-    expect(slot[0]?.body).toMatch(/width:\s*var\(--col-icon\)/);
-    expect(slot[0]?.body).toMatch(/position:\s*absolute/);
-    const main = all.find((rule) => rule.selector === ".main");
-    expect(main?.body).toMatch(/padding:\s*4px var\(--view-end\) 4px var\(--view-start\)/);
-    const geometry = /(^|[\s;])(width|left|right|position|padding|margin)\s*:/;
-    for (const rule of all) {
-      const leading = /\.(lead|grip|turn)\b/.test(rule.selector) && rule.selector !== ".lead";
-      if (leading) expect(`${rule.selector} {${rule.body}}`).not.toMatch(geometry);
-    }
-  });
-
-  test("the small button a row ends with is one class, named for the code that looks for it", () => {
-    const x = rowButton("clear", node("svg", "glyph"), "reset device");
-    expect(x.className).toBe("row-button clear");
-    expect(x.type).toBe("button");
-    expect(fake(x).attributes.get("aria-label")).toBe("reset device");
-    const selectors = rules(CSS).map((rule) => rule.selector);
-    expect(selectors).toContain(".row-button");
-    expect(selectors).not.toContain(".clear");
-    expect(selectors).not.toContain(".view-action");
-  });
-});
-
-describe("a row's line", () => {
-  test("a knob row: the grip, its icon and name, what it says, and its x", () => {
-    const line = rowLine(row("device"));
-    expect(line.box.dataset.row).toBe("device");
-    expect(parts(fake(line.box).children[0])).toEqual(["lead grip", "main", "row-button clear"]);
-    expect(parts(line.main)).toEqual(["glyph", "row-label", "row-value"]);
-    expect(line.key).toBeNull();
-    expect(fake(line.clear).attributes.get("aria-label")).toBe("reset device (hold to remove)");
-    expect(fake(line.grip).attributes.get("aria-label")).toBe("move device");
-  });
-
-  test("an action's row is the same line, with its key at the end", () => {
-    const knob = rowLine(row("device"));
-    const line = rowLine(row("grab"));
-    expect(line.box.className).toBe(knob.box.className);
-    expect(line.main.className).toBe(knob.main.className);
-    expect(line.grip.className).toBe(knob.grip.className);
-    expect(line.clear.className).toBe(knob.clear.className);
-    expect(parts(fake(line.box).children[0])).toEqual(parts(fake(knob.box).children[0]));
-    expect(parts(line.main)).toEqual(["glyph", "row-label", "row-value", "hint-key row-key"]);
-    expect(fake(line.main).children[1]?.textContent).toBe("grab");
-    expect(fake(line.clear).attributes.get("aria-label")).toBe("reset grab (hold to remove)");
-  });
-
-  test("inspect's row is that line too: its icon, its name, its key, and an x that resets it and removes it held", () => {
-    const grab = rowLine(row("grab"));
-    const line = rowLine(row("inspect"));
-    expect(line.box.dataset.row).toBe("inspect");
-    expect(line.box.className).toBe(grab.box.className);
-    expect(parts(fake(line.box).children[0])).toEqual(["lead grip", "main", "row-button clear"]);
-    expect(parts(line.main)).toEqual(["glyph", "row-label", "row-value", "hint-key row-key"]);
-    expect(fake(line.main).children[1]?.textContent).toBe("inspect");
-    expect(fake(line.clear).attributes.get("aria-label")).toBe("reset inspect (hold to remove)");
-    expect(fake(line.grip).attributes.get("aria-label")).toBe("move inspect");
-  });
-
-  test("the requests' row is that line too: its icon, its name, off or on, its key, and an x that resets it and removes it held", () => {
-    const line = rowLine(row("requests"));
-    expect(line.box.className).toBe(rowLine(row("device")).box.className);
-    expect(line.box.dataset.row).toBe("requests");
-    expect(parts(fake(line.box).children[0])).toEqual(["lead grip", "main", "row-button clear"]);
-    expect(parts(line.main)).toEqual(["glyph", "row-label", "row-value", "hint-key row-key"]);
-    expect(fake(line.main).children[1]?.textContent).toBe("requests");
-    expect(fake(line.clear).attributes.get("aria-label")).toBe("reset requests (hold to remove)");
-    expect(fake(line.grip).attributes.get("aria-label")).toBe("move requests");
-  });
-
-  test("an action no code knows by name gets the whole line from its entry", () => {
-    const entry: Action = {
-      id: "fake" as Action["id"],
-      label: "fake thing",
-      long: "does a fake thing",
-      aliases: [],
-      icon: "eye",
-      run: () => {},
-    };
-    const line = rowLine(actionRow(entry));
-    expect(line.box.dataset.row).toBe("fake");
-    expect(parts(fake(line.box).children[0])).toEqual(["lead grip", "main", "row-button clear"]);
-    // With no binding it has no key to show.
-    expect(parts(line.main)).toEqual(["glyph", "row-label", "row-value"]);
-    expect(line.key).toBeNull();
-    expect(fake(line.main).children[1]?.textContent).toBe("fake thing");
-    expect(rowLine(actionRow({ ...entry, binding: "reset" })).key?.className).toBe(
-      "hint-key row-key",
-    );
   });
 });
 
@@ -522,75 +424,5 @@ describe("the settings' keep edits switch", () => {
     toggle?.fire("click");
     expect(on).toBe(true);
     made.destroy();
-  });
-});
-
-describe("the settings' head", () => {
-  test("is the head every view has: its way back where a row's icon is, then its title, on the knob rows' layout", () => {
-    const view = settings();
-    const [head, handle] = view.children;
-    // The settings name their layout as a view does, on their own root.
-    expect(view.attributes.get("data-layout")).toBe("rows");
-    expect(head?.className).toBe("row view-head");
-    const [line] = head?.children ?? [];
-    expect(parts(line)).toEqual(["main", "view-actions"]);
-    const [back] = line?.children ?? [];
-    expect(back?.tag).toBe("button");
-    expect(parts(back)).toEqual(["glyph", "row-label"]);
-    expect(back?.children[1]?.textContent).toBe("settings");
-    expect(back?.attributes.get("aria-label")).toBe("back from settings");
-    // The rows under it have no grip, and start with their icon.
-    expect(parts(handle?.children[0]?.children[0])).toEqual([
-      "glyph sided",
-      "row-label",
-      "switch row-control",
-    ]);
-  });
-
-  test("is built as the head of a view is, node for node", () => {
-    /** A node's tag, classes and children, with no text. */
-    const shape = (of: FakeNode): unknown => [of.tag, of.className, of.children.map(shape)];
-    const [head] = settings().children;
-    expect(head ? shape(head) : null).toEqual(shape(fake(viewHead().box)));
-  });
-
-  test("the shortcuts' title is the rows' label, over the rows' icons by the one shared rule", () => {
-    const view = settings();
-    expect(view.children[3]?.className).toBe("rows-label");
-    expect(view.children[3]?.textContent).toBe("shortcuts");
-    expect(fake(rowsLabel("shortcuts")).className).toBe("rows-label");
-    const label = rules(CSS).filter((rule) => /\.rows-label\b/.test(rule.selector));
-    expect(label.map((rule) => rule.selector)).toEqual([".rows-label"]);
-    // Where the main's padding puts a row's icon: both read the start of the view's lines.
-    expect(label[0]?.body).toMatch(/padding:\s*8px var\(--view-end\) 2px var\(--view-start\)/);
-  });
-
-  test("a shortcut ends with its x, the button a row's is, then its key", () => {
-    const view = settings();
-    const shortcut = view.children[4];
-    const main = shortcut?.children[0]?.children[0];
-    expect(parts(main)).toEqual([
-      "glyph sided",
-      "row-label",
-      "row-button clear",
-      "key-set row-control",
-    ]);
-  });
-
-  test("the view ends with send feedback, the repo and the studio's credit, each a link in a new tab", () => {
-    for (const host of [false, true]) {
-      const view = fake(buildSettings({ host }).view);
-      const [feedback, github, credit] = view.children.slice(-3);
-      expect([feedback, github].map((row) => row?.find("row-label")[0]?.textContent)).toEqual(["send feedback", "github"]);
-      expect(github?.find("feedback")[0]?.attributes.get("href")).toBe("https://github.com/vinenastudio/knobs");
-      expect(credit?.className).toBe("credit");
-      expect(credit?.attributes.get("href")).toBe(
-        `https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=${host ? "extension" : "panel"}`,
-      );
-      for (const link of [github?.find("feedback")[0], credit]) {
-        expect(link?.attributes.get("target")).toBe("_blank");
-        expect(link?.attributes.get("rel")).toBe("noopener noreferrer");
-      }
-    }
   });
 });

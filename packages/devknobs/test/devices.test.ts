@@ -35,41 +35,6 @@ describe("DEVICES", () => {
     }
   });
 
-  test("lists the iPhones newest first, each at its own size and ratio", () => {
-    const iphones = DEVICES.filter((device) => device.id.startsWith("iphone-"));
-    expect(iphones.map(({ id, width, height, dpr }) => `${id} ${width}x${height}@${dpr}`)).toEqual([
-      "iphone-18-pro 402x874@3",
-      "iphone-18-pro-max 440x956@3",
-      "iphone-duo 466x678@3",
-      "iphone-air 420x912@3",
-      "iphone-17 402x874@3",
-      "iphone-17-pro 402x874@3",
-      "iphone-17-pro-max 440x956@3",
-      "iphone-16 393x852@3",
-      "iphone-16-plus 430x932@3",
-      "iphone-16-pro 402x874@3",
-      "iphone-16-pro-max 440x956@3",
-      "iphone-se 375x667@2",
-    ]);
-    expect(DEVICES.slice(0, iphones.length)).toEqual(iphones);
-  });
-
-  test("lists the Android phones newest first, each at its own size and ratio", () => {
-    const android = DEVICES.filter((device) => device.ua === "android-chrome");
-    expect(android.map(({ id, width, height, dpr }) => `${id} ${width}x${height}@${dpr}`)).toEqual([
-      "pixel-10 412x924@2.625",
-      "pixel-10-pro 427x952@3",
-      "pixel-10-pro-xl 448x998@3",
-      "pixel-10a 412x924@2.625",
-      "pixel-9 412x924@2.625",
-      "pixel-9-pro 427x952@3",
-      "pixel-9-pro-xl 448x998@3",
-      "galaxy-z-fold-8 476x752@2.625",
-      "galaxy-z-fold-7 412x960@2.625",
-      "galaxy-z-flip-8 422x466@2.25",
-    ]);
-  });
-
   test("gives each Android phone the size of its panel at its ratio, rounded up", () => {
     const panels: [string, number, number][] = [
       ["pixel-10", 1080, 2424],

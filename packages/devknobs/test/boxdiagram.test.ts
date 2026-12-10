@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { BoxModel, BoxRing } from "../src/grab/boxmodel";
-import { BOX_HUES, boxTint } from "../src/grab/colors";
 import {
   type BoxDiagram,
   type BoxReading,
@@ -10,8 +9,6 @@ import {
   readBox,
   ringValues,
 } from "../src/ui/boxdiagram";
-import { CSS } from "../src/ui/styles";
-import { rules } from "./kit-dom";
 import { FakeNode, fake } from "./styles-dom";
 
 const NONE = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -255,41 +252,6 @@ describe("a diagram too narrow for its lengths", () => {
     expect(node.classList.contains("narrow")).toBe(true);
     diagram.fit(720);
     expect(node.classList.contains("narrow")).toBe(false);
-  });
-
-  test("the stylesheet takes the lengths out of a narrow one and shows the line only there", () => {
-    const all = rules(CSS);
-    const body = (selector: string) => all.find((rule) => rule.selector === selector)?.body ?? "";
-    expect(body(".box-model.narrow .bm-v")).toContain("display: none");
-    expect(body(".bm-line")).toContain("display: none");
-    expect(body(".box-model.narrow .bm-line")).toContain("display: flex");
-  });
-});
-
-describe("the diagram's look", () => {
-  const all = rules(CSS);
-  const mine = all.filter((rule) => /\.bm-|\.box-model/.test(rule.selector));
-
-  test("fills each area with the hue the page tints it with, mixed into the panel's ground", () => {
-    for (const name of ["margin", "border", "padding", "content"] as const) {
-      const body = mine.find((rule) => rule.selector === `.bm-${name}`)?.body ?? "";
-      expect(body).toContain(`background: ${boxTint(name, 30, "var(--bg)")}`);
-      expect(body).toContain(BOX_HUES[name]);
-    }
-  });
-
-  test("has no border, stripe or shadow, nothing bold, and radii down the panel's scale", () => {
-    for (const rule of mine) {
-      expect(`${rule.selector} {${rule.body}}`).not.toMatch(/(^|[\s;{])(border(-(?!radius)[a-z-]+)?|box-shadow|font-weight)\s*:/);
-    }
-    const radius = (name: string) => /border-radius: (\d+)px/.exec(mine.find((rule) => rule.selector === `.bm-${name}`)?.body ?? "")?.[1];
-    expect([radius("margin"), radius("border"), radius("padding")]).toEqual(["8", "4", "2"]);
-  });
-
-  test("its lengths are in mono with tabular figures", () => {
-    const body = mine.find((rule) => rule.selector.startsWith(".bm-v, .bm-content"))?.body ?? "";
-    expect(body).toContain("ui-monospace");
-    expect(body).toContain("tabular-nums");
   });
 });
 

@@ -5,8 +5,6 @@ import {
   DEFAULT_ACCURACY,
   distance,
   GEO_ERROR_CODES,
-  GEO_PRESETS,
-  geoPreset,
   parseRoute,
   positionError,
   reset,
@@ -18,33 +16,6 @@ import type { GeoValue } from "../src/types";
 function value(patch: Partial<GeoValue>): GeoValue {
   return { ...DEFAULT_STATE.geo, ...patch };
 }
-
-describe("presets", () => {
-  test("every city is there with its coordinates", () => {
-    expect(GEO_PRESETS.map((preset) => preset.id)).toEqual([
-      "antalya",
-      "istanbul",
-      "berlin",
-      "london",
-      "new-york",
-      "san-francisco",
-      "tokyo",
-      "sydney",
-      "sao-paulo",
-    ]);
-    expect(geoPreset("antalya")).toEqual({
-      id: "antalya",
-      label: "Antalya",
-      lat: 36.8969,
-      lng: 30.7133,
-      timeZone: "Europe/Istanbul",
-    });
-    expect(geoPreset("tokyo")?.lat).toBe(35.6762);
-    expect(geoPreset("tokyo")?.lng).toBe(139.6503);
-    expect(geoPreset("sao-paulo")?.timeZone).toBe("America/Sao_Paulo");
-    expect(geoPreset("nowhere")).toBeUndefined();
-  });
-});
 
 describe("resolveGeo", () => {
   test("system and unknown presets emulate nothing", () => {

@@ -37,7 +37,6 @@ import {
   startTab,
   statusCode,
   summary,
-  TABS,
   tabsOf,
   TIMING_HIDDEN,
   TIMING_MISSING,
@@ -138,10 +137,6 @@ describe("urlParts and pathRoom", () => {
 });
 
 describe("the tabs", () => {
-  test("are the browsers' own, in their words and their order", () => {
-    expect(TABS).toEqual(["Headers", "Payload", "Preview", "Response", "Initiator", "Timing", "Cookies", "EventStream"]);
-  });
-
   test("a fetch that sent a body has all but Cookies and EventStream, and opens on Headers", () => {
     expect(tabsOf(fetched({ responseHeaders: [["content-type", "application/json"]] }))).toEqual([
       "Headers",

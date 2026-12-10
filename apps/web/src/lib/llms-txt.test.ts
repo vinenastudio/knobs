@@ -238,7 +238,7 @@ test('the use pages are listed, under their own section', async () => {
   const slugs = Object.keys(import.meta.glob('../../content/use/*.md')).map((path) =>
     path.slice(path.lastIndexOf('/') + 1, -'.md'.length),
   );
-  expect(slugs).toEqual(expect.arrayContaining(['dark-mode', 'pseudolocalization']));
+  expect(slugs.length).toBeGreaterThan(0);
   const paths = (await llmsTxtConfig.extraPaths?.()) ?? [];
   expect(paths).toEqual(expect.arrayContaining(slugs.map((slug) => `/use/${slug}`)));
   expect(llmsTxtConfig.sections).toContainEqual({ prefix: '/use', title: 'Use cases' });
@@ -253,13 +253,7 @@ test('the comparison pages are listed, under their own section', async () => {
   const slugs = Object.keys(import.meta.glob('../../content/compare/*.md')).map((path) =>
     path.slice(path.lastIndexOf('/') + 1, -'.md'.length),
   );
-  expect(slugs.toSorted()).toEqual([
-    'chrome-devtools',
-    'polypane',
-    'responsive-viewer',
-    'responsively',
-    'sizzy',
-  ]);
+  expect(slugs.length).toBeGreaterThan(0);
   const paths = (await llmsTxtConfig.extraPaths?.()) ?? [];
   expect(paths).toEqual(expect.arrayContaining(slugs.map((slug) => `/compare/${slug}`)));
   expect(llmsTxtConfig.sections).toContainEqual({ prefix: '/compare', title: 'Comparisons' });

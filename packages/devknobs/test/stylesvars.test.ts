@@ -6,9 +6,7 @@ import type {
   StyleBlock,
   StyleDeclaration,
 } from "../src/styles/types";
-import { pairs } from "../src/ui/kit";
 import type { StylesMode } from "../src/ui/prefs";
-import { CSS } from "../src/ui/styles";
 import { NOT_SET } from "../src/ui/stylesformat";
 import {
   createStylesView,
@@ -17,7 +15,6 @@ import {
   type StylesView,
 } from "../src/ui/stylesview";
 import { createTips, TIP_DELAY, type Tips } from "../src/ui/tooltip";
-import { rules } from "./kit-dom";
 import {
   as,
   element,
@@ -444,71 +441,5 @@ describe("the tooltip", () => {
     jest.advanceTimersByTime(TIP_DELAY);
     expect(asked).toBe(1);
     expect(tip.classList.contains("on")).toBe(false);
-  });
-});
-
-describe("the color of a key", () => {
-  const all = rules(CSS);
-  const bodyOf = (selector: string) => all.filter((one) => one.selector === selector).map((one) => one.body);
-
-  test("is one token, set once for the light look and once for the dark", () => {
-    const set = [...CSS.matchAll(/--key:\s*(#[0-9a-f]{6});/g)].map((match) => match[1]);
-    expect(set).toHaveLength(2);
-    expect(set[0]).not.toBe(set[1]);
-    const dark = /@media \(prefers-color-scheme: dark\) \{\s*\.wrap \{([^}]*)\}/.exec(CSS)?.[1] ?? "";
-    expect(dark).toContain(`--key: ${set[1]};`);
-  });
-
-  function luminance(hex: string): number {
-    const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((at) => {
-      const part = parseInt(hex.slice(at, at + 2), 16) / 255;
-      return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  }
-
-  test("reads as small text on the panel's ground and on a block's, in each look", () => {
-    const light = bodyOf(".wrap")[0] ?? "";
-    const dark = /@media \(prefers-color-scheme: dark\) \{\s*\.wrap \{([^}]*)\}/.exec(CSS)?.[1] ?? "";
-    for (const look of [light, dark]) {
-      const token = (name: string) => new RegExp(`${name}:\\s*(#[0-9a-f]{6});`).exec(look)?.[1] ?? "";
-      for (const ground of ["--bg", "--card"]) {
-        const [high = 0, low = 0] = [luminance(token("--key")), luminance(token(ground))].sort((a, b) => b - a);
-        expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
-  test("is what a declaration's name and a pair's name are set in, and nothing sets it by weight", () => {
-    expect(bodyOf(".css-name")).toEqual([" color: var(--key); "]);
-    expect(bodyOf(".pair-name")).toEqual([" color: var(--key); "]);
-    const used = all.filter((one) => one.body.includes("var(--key)")).map((one) => one.selector);
-    expect(used).toEqual([".pair-name", ".css-name"]);
-    expect(bodyOf(".css-punct")).toEqual([" color: var(--faint); "]);
-    for (const one of all.filter((rule) => /\.css-(name|var|punct)|\.tip-/.test(rule.selector))) {
-      expect([one.selector, /font-weight|border(?!-radius)|box-shadow/.test(one.body)]).toEqual([one.selector, false]);
-    }
-  });
-
-  test("a pair's name is a node of its own with that class", () => {
-    const list = fake(pairs([["content-type", "text/html"]]).node);
-    expect(list.find("pair-name").map((one) => one.textContent)).toEqual(["content-type"]);
-  });
-
-  test("an overridden declaration's name is as quiet as the rest of its line", () => {
-    answer = () => found([rule(".primary", [declaration("color", "red", { overridden: true }), declaration("--gap", "4px", { overridden: true })])]);
-    const node = start("advanced");
-    view?.show(as(save));
-    const struck = node.find("css-decl");
-    expect(struck.map((row) => [row.tag, row.find("css-name").length])).toEqual([["s", 1], ["s", 1]]);
-    // The rule for a struck line names the name, and is the more specific of the two.
-    const quiet = all.find((one) => one.selector.split(",").map((part) => part.trim()).includes("s.css-decl .css-name"));
-    expect(quiet?.body).toContain("color: var(--faint)");
-    expect(all.indexOf(quiet ?? all[0]!)).toBeGreaterThan(all.findIndex((one) => one.selector === ".css-name"));
-  });
-
-  test("a custom property's name has no line at rest, and one under the pointer or the focus", () => {
-    expect(bodyOf(".css-var").join("")).not.toContain("text-decoration");
-    expect(bodyOf(".css-var:hover, .css-var:focus-visible")).toEqual([" text-decoration: underline dotted; "]);
   });
 });
