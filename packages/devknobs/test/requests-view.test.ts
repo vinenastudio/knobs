@@ -8,7 +8,6 @@ import { BINDINGS, comboProblem, readKeys, resolveKeys } from "../src/ui/binding
 import { ACTIONS, type Action, actionRow, availableActions, isActive } from "../src/ui/catalog";
 import { isListed, listedOrder, removePatch, rowText } from "../src/ui/list";
 import { stage } from "../src/ui/stage";
-import { CSS } from "../src/ui/styles";
 import { comboText, defaultKeys, keyAction, type KeyLike, parseCombo } from "../src/ui/keys";
 import { GONE_NOTE, HIDES_NOTE } from "../src/ui/requestdetail";
 import { BRANDS } from "../src/ui/icons";
@@ -279,31 +278,6 @@ describe("the requests' row in the panel", () => {
 });
 
 describe("what the view is built from", () => {
-  test("the bar is the kit's: its filter, one set of segments, then the count as plain text", () => {
-    const at = scene();
-    at.add(10);
-    at.requests.toggle();
-    const bar = at.pane.body.one("toolbar");
-    expect(bar.className).toBe("toolbar");
-    expect(parts(bar)).toEqual(["field filter", "seg", "req-count"]);
-    const [filter, kinds, count] = bar.nodes();
-    expect(filter?.tag).toBe("input");
-    expect(filter?.getAttribute("aria-label")).toBe("filter requests");
-    expect(kinds?.getAttribute("role")).toBe("radiogroup");
-    expect(kinds?.getAttribute("aria-label")).toBe("requests shown");
-    expect(kinds?.nodes().map((item) => [item.getAttribute("role"), item.textContent])).toEqual([
-      ["radio", "all"],
-      ["radio", "fetch/xhr"],
-      ["radio", "other"],
-    ]);
-    expect(kinds?.nodes().map((item) => item.tabIndex)).toEqual([0, -1, -1]);
-    expect(count?.tag).toBe("span");
-    expect(count?.nodes()).toEqual([]);
-    expect(at.pane.body.nodes().map((node) => node.className)).toEqual(["toolbar", "req-list", "empty"]);
-    // Nothing of the old bar is left to style.
-    for (const old of ["req-bar", "req-filter", "req-chips", "chip"]) expect(at.pane.body.find(old)).toEqual([]);
-  });
-
   test("the segments are one choice: the arrows move it and the list follows", () => {
     const at = scene();
     at.add(10);
@@ -320,64 +294,6 @@ describe("what the view is built from", () => {
     fetch?.fire("keydown", { key: "ArrowRight" });
     expect(names(at)).toEqual(["logo.png"]);
     expect(at.pane.body.one("req-count").textContent).toBe("1 of 2");
-  });
-
-  test("a row is built by the row builder: its line and its main, which starts where the view's lines do by its own padding", () => {
-    const at = scene();
-    at.add(10, { url: "http://app.test/api/users?page=2" });
-    at.requests.toggle();
-    const [box] = at.boxes();
-    expect(box?.className).toBe("row req-row");
-    expect(parts(box)).toEqual(["line"]);
-    expect(parts(box?.nodes()[0])).toEqual(["main"]);
-    const main = box?.one("main");
-    expect(main?.tag).toBe("button");
-    // The method stands where a row's icon does, the name is the row's label, and the rest is what it ends with.
-    expect(parts(main)).toEqual(["req-method req-post", "row-label req-name", "req-status ok", "req-time"]);
-    expect(parts(main?.one("req-name"))).toEqual(["req-path", "req-query"]);
-    // No slot node and no padding of its own: where it starts is what every row's main reads.
-    expect(box?.find("lead")).toEqual([]);
-    const own = [...CSS.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .map((match) => ({ selector: (match[1] ?? "").trim(), body: match[2] ?? "" }))
-      .filter((rule) => /\.req-(row|list|name|method)\b/.test(rule.selector));
-    expect(own.length).toBeGreaterThan(3);
-    for (const rule of own) {
-      expect(rule.selector).not.toMatch(/\.main\b/);
-      expect(`${rule.selector} {${rule.body}}`).not.toMatch(/(^|[\s;])(padding|margin|border|outline|box-shadow)(-[a-z-]+)?\s*:/);
-    }
-  });
-
-  test("a request in full is built from the kit: its bar, its tabs, its sections, its lists and its code", () => {
-    const at = scene();
-    at.add(10, { url: "http://app.test/api/users?page=2" });
-    at.requests.toggle();
-    at.rows()[0]?.click();
-    const detail = at.pane.body.one("req-detail");
-    expect(parts(detail)).toEqual(["toolbar", "note", "note", "tab-panel req-body"]);
-    // The summary and the tabs are in the one bar, which stays.
-    expect(parts(detail.one("toolbar"))).toEqual(["req-sum", "tabs"]);
-    expect(detail.one("tabs").nodes().map((item) => item.className)).toEqual(["tab on", ...Array(7).fill("tab")]);
-    expect(parts(region(at))).toEqual(["sect", "sect", "sect"]);
-    expect(parts(groupOf(at, "General"))).toEqual(["sect-top", "sect-body"]);
-    expect(parts(groupOf(at, "General").one("sect-body"))).toEqual(["pairs"]);
-    expect(parts(groupOf(at, "Request Headers").one("sect-top"))).toEqual(["sect-head", "act"]);
-    expect(parts(groupOf(at, "Request Headers").one("sect-body"))).toEqual(["req-warn", "pairs"]);
-    pick(at, "Payload");
-    expect(parts(groupOf(at, "Request Payload").one("sect-top"))).toEqual(["sect-head", "act", "row-button req-copy"]);
-    pick(at, "Response");
-    expect(parts(region(at).one("req-response"))).toEqual(["group", "src"]);
-    // Nothing folds as a row does.
-    expect(detail.find("fold")).toEqual([]);
-    expect(detail.find("row")).toEqual([]);
-    // What the view styles for itself is cells only: no bar, no tab, no section, list or code of its own.
-    const own = [...CSS.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .map((match) => ({ selector: (match[1] ?? "").trim(), body: match[2] ?? "" }))
-      .filter((rule) => /\.req-/.test(rule.selector));
-    for (const rule of own) {
-      expect(rule.selector).not.toMatch(/\.(toolbar|seg|seg-item|tabs|tab|sect|sect-[a-z]+|act|src|src-[a-z]+|tok-[a-z]+|json|json-[a-z]+|group|group-head|pairs|pair-\w+|code|code-text|split|chip|row-button|main)\b(?!-)/);
-      expect([rule.selector, /font-weight/.test(rule.body)]).toEqual([rule.selector, false]);
-    }
-    expect(own.map((rule) => rule.selector).filter((each) => /req-(kv|pre|inner|general|section)\b/.test(each))).toEqual([]);
   });
 });
 

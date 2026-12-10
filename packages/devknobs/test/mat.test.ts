@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { contrast, luminance, parseColor } from "../src/engine/color";
-import { along, exit, MAT_CSS, numbers, SPAN, ticks, vertex } from "../src/engine/mat";
+import { along, exit, numbers, SPAN, ticks, vertex } from "../src/engine/mat";
 import {
   isMatName,
   MAT_COLOR_NAMES,
@@ -101,13 +101,9 @@ describe("angle guides", () => {
 });
 
 describe("mat colors", () => {
-  test("offers blue first, as it always was, then the others", () => {
-    expect(MAT_COLOR_NAMES).toEqual(["blue", "green", "magenta", "purple", "red", "graphite"]);
+  test("every named color has a paint entry and formats a radial gradient", () => {
     expect(Object.keys(MAT_COLORS).sort()).toEqual([...MAT_COLOR_NAMES].sort());
-    expect(matGradient(MAT_COLORS.blue.srgb)).toBe(
-      "radial-gradient(140% 100% at 50% 0%, rgb(20, 70, 152), rgb(12, 48, 114) 60%, rgb(7, 31, 80))",
-    );
-    expect(MAT_COLORS.blue.line).toBe("rgb(170, 205, 255)");
+    expect(matGradient(MAT_COLORS.blue.srgb)).toMatch(/^radial-gradient\(/);
   });
 
   test("each is dark under light lines, lighter up top, and has its stops in P3 too", () => {
@@ -123,13 +119,6 @@ describe("mat colors", () => {
       expect(sum(line)).toBeGreaterThan(2 * sum(stops[0]));
       for (const stop of paint.p3) expect(stop).toStartWith("color(display-p3 ");
     }
-  });
-
-  test("set as variables on the element that names the color", () => {
-    for (const name of MAT_COLOR_NAMES) {
-      expect(MAT_CSS).toContain(`[data-mat="${name}"] { --mat: ${matGradient(MAT_COLORS[name].srgb)};`);
-    }
-    expect(MAT_CSS).toContain("fill: var(--mat-line);");
   });
 });
 

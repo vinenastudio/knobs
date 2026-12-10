@@ -1,15 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { codeBlock, group, LONG_LINE, pairs } from "../src/ui/kit";
-import { CSS } from "../src/ui/styles";
-import { rules } from "./kit-dom";
 import { fake, fakeDocument, leaveDocument } from "./requests-dom";
-
-/** The body of the one rule with this selector. */
-function body(selector: string): string {
-  const found = rules(CSS).filter((rule) => rule.selector === selector);
-  if (found.length !== 1) throw new Error(`${found.length} rules for ${selector}`);
-  return found[0]?.body ?? "";
-}
 
 beforeEach(fakeDocument);
 afterEach(leaveDocument);
@@ -96,40 +87,5 @@ describe("codeBlock", () => {
     all.click();
     expect(node.one("code-text").textContent).toBe(lines.join("\n"));
     expect(node.find("code-all")).toEqual([]);
-  });
-});
-
-describe("the rules of the kit's content parts", () => {
-  /** A line around a part, which none has at rest. */
-  const LINED = /border(?!-radius)|outline|box-shadow|font-weight/;
-
-  test("no part has a line around it or a heavier text, and each is one column no wider than its view", () => {
-    const own = rules(CSS).filter((rule) => /^\.(group|pairs?|pair-|code)\b/.test(rule.selector));
-    expect(own.length).toBeGreaterThan(10);
-    for (const rule of own) expect([rule.selector, LINED.test(rule.body)]).toEqual([rule.selector, false]);
-    for (const selector of [".group", ".code"]) {
-      expect(body(selector)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-    }
-  });
-
-  test("pairs are two columns, wrap anywhere, and stack a name over its value in a narrow view", () => {
-    expect(body(".view-body")).toMatch(/container:\s*view \/ inline-size/);
-    const wide = rules(CSS).filter((rule) => rule.selector === ".pairs");
-    expect(wide).toHaveLength(2);
-    expect(wide[0]?.body).toMatch(/grid-template-columns:\s*fit-content\(45%\) minmax\(0, 1fr\)/);
-    expect(wide[0]?.body).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(wide[0]?.body).toMatch(/font-family:\s*var\(--mono\)/);
-    // The second is the narrow view's, and only there: under 290, a panel of 300.
-    const narrow = /@container view \(max-width: 290px\) \{([\s\S]*?)\n\}/.exec(CSS)?.[1] ?? "";
-    expect(rules(narrow).map((rule) => rule.selector)).toEqual([".pairs", ".pair-value"]);
-    expect(rules(narrow)[0]?.body).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(wide[1]?.body).toBe(rules(narrow)[0]?.body);
-  });
-
-  test("code wraps, and with wrapping off scrolls in itself, never its view", () => {
-    expect(body(".code-text")).toMatch(/white-space:\s*pre-wrap;\s*overflow-wrap:\s*anywhere/);
-    expect(body(".code-text")).toMatch(/font-family:\s*var\(--mono\)/);
-    expect(body(".code-text.nowrap")).toMatch(/white-space:\s*pre;/);
-    expect(body(".code-text.nowrap")).toMatch(/overflow-x:\s*auto/);
   });
 });

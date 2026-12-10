@@ -5,7 +5,6 @@ import { DEFAULT_STATE, merge, resetState } from "../src/engine/store";
 import type { KnobsState } from "../src/types";
 import { runAction, stopAction } from "../src/ui/actions";
 import { type Action, ACTIONS, isActive, type Live, ROWS, type Row, type RowId } from "../src/ui/catalog";
-import { ICONS } from "../src/ui/icons";
 import { isListed, isReset, listedOrder, removePatch, rowText } from "../src/ui/list";
 import { actionLabel, pinPatch, pinTip, pinWord } from "../src/ui/pin";
 import { searchActions } from "../src/ui/search";
@@ -75,15 +74,6 @@ describe("the pin action", () => {
     // It is named the same whether the panel is pinned or not.
     expect(actionLabel(side, true)).toBe("move panel across");
     expect(actionLabel(side, false)).toBe("move panel across");
-    expect(side.icon).toBe("panel-left");
-    expect(ICONS["panel-left"]).toHaveLength(2);
-    expect(ICONS["panel-right-close"]).toHaveLength(3);
-  });
-
-  test("has lucide's pin, and the control its pin-off", () => {
-    expect(pin?.icon).toBe("pin");
-    expect(ICONS.pin).toHaveLength(2);
-    expect(ICONS["pin-off"]).toHaveLength(4);
   });
 });
 

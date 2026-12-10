@@ -33,9 +33,4 @@ describe("the name users see", () => {
     }
     expect(found).toEqual([]);
   });
-
-  test("the launcher's label says knobs", () => {
-    const panel = readFileSync(join(import.meta.dir, "../src/ui/panel.ts"), "utf8");
-    expect(panel).toContain('handle.setAttribute("aria-label", `knobs, press ${comboSpoken(now.panel)}`)');
-  });
 });

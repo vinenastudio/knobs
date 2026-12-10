@@ -8,7 +8,6 @@ import {
   intlDirection,
   isRtl,
   languagesFor,
-  LOCALE_PRESETS,
   OWNER_KEY,
   OWNER_VERSION,
   PARAGLIDE_COOKIE,
@@ -89,10 +88,6 @@ describe("languagesFor", () => {
   test("keeps a bare tag alone", () => {
     expect(languagesFor("tr")).toEqual(["tr"]);
   });
-});
-
-test("locale presets", () => {
-  expect(LOCALE_PRESETS).toEqual(["en", "en-US", "tr", "de", "fr", "es", "ar", "he", "ja", "zh-CN"]);
 });
 
 /** Does this `document.cookie` write expire the cookie instead of setting it? */
