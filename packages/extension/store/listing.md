@@ -105,9 +105,10 @@ Chrome is a trademark of Google LLC.
 | Small promo tile (440x280)    | `promo-small-440x280.png`    |
 | Marquee promo tile (1400x560) | `promo-marquee-1400x560.png` |
 
-`packages/extension/scripts/store-shots.ego.mjs` makes all of them but the icon, on our live
-sites in ego-browser with the knobs extension (see the extension's README, "Store"). The shots:
-dark mode, bigger text, right to left and color blindness, each on a phone with the panel open.
+`packages/extension/scripts/store-shots.mjs` makes all of them but the icon, on our live sites
+with the built extension (see the extension's README, "Store"). The shots: dark mode, bigger
+text, right to left and color blindness, each on a phone with the panel open and on a mat of its
+own color. None has an alpha channel, which the store refuses.
 
 **Homepage URL**: https://knobs.dev
 
