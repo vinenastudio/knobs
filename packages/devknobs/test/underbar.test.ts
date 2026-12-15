@@ -214,7 +214,7 @@ describe("isBodyScroller", () => {
 describe("the page's fonts in the copy", () => {
   const BASE = "https://a.test/css/tokens/site.css";
   const rule = (cssText: string, cssRules?: CSSRule[]) =>
-    (cssRules ? { cssText, cssRules } : { cssText }) as unknown as CSSRule;
+    (cssRules ? { cssText, cssRules, insertRule() {} } : { cssText }) as unknown as CSSRule;
   const face = (src: string, family = "f") => rule(`@font-face { font-family: "${family}"; src: ${src}; }`);
 
   test("a relative font address is read from the stylesheet, through braces, escapes and strings", () => {
@@ -256,18 +256,32 @@ describe("the page's fonts in the copy", () => {
     const font = face('url("../a.woff2")');
     const whole = font.cssText.replace("../a.woff2", "https://a.test/css/a.woff2");
     let reads = 0;
-    const style = {
-      cssRules: [],
-      selectorText: ".a",
-      get cssText() {
-        reads += 1;
-        return ".a { color: red; }";
-      },
-    } as unknown as CSSRule;
-    const layer = (inside: string) => `@layer a {\n  .a { color: red; }\n  ${inside}\n  .a { color: red; }\n}`;
-    expect(wholeFonts(rule(layer(font.cssText), [style, font, style]), BASE)).toBe(layer(whole));
-    const words = layer('.b { --tag: "@font-face"; }');
-    expect(wholeFonts(rule(words, [style, style]), BASE)).toBe(words);
+    const counted = (text: string, more: object) =>
+      ({
+        ...more,
+        get cssText() {
+          reads += 1;
+          return text;
+        },
+      }) as unknown as CSSRule;
+    const a = counted(".a { color: red; }", { cssRules: [], selectorText: ".a" });
+    const tag = counted('.b { --tag: "@font-face"; }', { cssRules: [], selectorText: ".b" });
+    const step = counted("0% { color: red; }", { keyText: "0%" });
+    // `@keyframes` holds rules too, but no fonts, and a browser gives it no `insertRule`.
+    const steps = rule("@keyframes k { 0% { color: red; } }");
+    Object.assign(steps, { cssRules: [step], appendRule() {} });
+    const A = ".a { color: red; }";
+    const TAG = '.b { --tag: "@font-face"; }';
+    const layer = (...inside: string[]) => `@layer a {\n  ${inside.join("\n  ")}\n}`;
+
+    expect(wholeFonts(rule(layer(A, font.cssText, A), [a, font, a]), BASE)).toBe(layer(A, whole, A));
+    expect(wholeFonts(rule(layer(A, TAG), [a, tag]), BASE)).toBe(layer(A, TAG));
+    expect(wholeFonts(rule(layer(TAG, font.cssText, A), [tag, font, a]), BASE)).toBe(layer(TAG, whole, A));
+    expect(wholeFonts(rule(layer(steps.cssText, font.cssText), [steps, font]), BASE)).toBe(layer(steps.cssText, whole));
+    const named = face('url("../a.woff2")', "@font-face");
+    expect(wholeFonts(rule(layer(named.cssText, A), [named, a]), BASE)).toBe(
+      layer(named.cssText.replace("../a.woff2", "https://a.test/css/a.woff2"), A),
+    );
     expect(reads).toBe(0);
   });
 });
