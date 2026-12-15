@@ -2,7 +2,7 @@
 // Chromium, each on a mat of its own color. Captures at 2x, then draws each image down to the
 // store's exact size with no alpha channel, which the store refuses.
 // Build first (see packages/extension/README.md, "Store"), then: node scripts/store-shots.mjs [dir]
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
@@ -121,6 +121,7 @@ const sizedLogo = (px) => logo.replace('<svg ', `<svg width="${px}" height="${px
 const FAMILY = 'StoreSuisse, system-ui, sans-serif';
 const INK = '#f4f3ee';
 
+await mkdir(out, { recursive: true });
 const profile = await mkdtemp(join(tmpdir(), 'knobs-store-'));
 const context = await chromium.launchPersistentContext(profile, {
   args: [`--disable-extensions-except=${dist}`, `--load-extension=${dist}`],
@@ -154,9 +155,12 @@ async function load(url, state, width, height) {
     await ready();
     await page.waitForTimeout(3500);
     const now = await page.evaluate(() => window.knobs.getState());
-    const lost = ['device', 'mat', 'scheme', 'text', 'vision'].filter(
+    const lost = ['device', 'mat', 'posture', 'scheme', 'text', 'vision'].filter(
       (knob) => knob in state && now[knob] !== state[knob],
     );
+    if (state.locale && now.locale?.dir !== state.locale.dir) {
+      lost.push('locale');
+    }
     if (lost.length === 0) {
       break;
     }
@@ -164,6 +168,19 @@ async function load(url, state, width, height) {
       throw new Error(`${url}: ${lost.join(', ')} did not hold`);
     }
   }
+  // The device's own picture: until it loads, knobs draws a plain stand-in.
+  await page.waitForFunction(
+    () =>
+      [
+        ...document.querySelector('[data-devknobs="viewport"]').shadowRoot.querySelectorAll('*'),
+      ].some((el) =>
+        /bezels\//.test(
+          `${el.getAttribute('src')} ${el.getAttribute('href')} ${getComputedStyle(el).backgroundImage}`,
+        ),
+      ),
+    undefined,
+    { timeout: 20_000 },
+  );
   // Wait until the page's text holds still (a ticking clock or counter would be caught mid-roll).
   let last = '';
   for (let tries = 0; tries < 12; tries++) {
@@ -179,6 +196,8 @@ async function load(url, state, width, height) {
     last = text;
     await page.waitForTimeout(700);
   }
+  // What the last words brought in finishes its move.
+  await page.waitForTimeout(1200);
 }
 
 // Hides what the store image should not show and lays the overlay (headline, logo) over the page.
@@ -193,10 +212,9 @@ async function dress({ html, keep, onlyMat }) {
           row.style.display = 'none';
         }
       }
-      for (const el of panel.querySelectorAll('*')) {
-        if (el.children.length === 0 && /^extension [0-9.]+$/.test(el.textContent.trim())) {
-          el.style.display = 'none';
-        }
+      // The version, and a local build's branch.
+      for (const el of panel.querySelectorAll('.runtime')) {
+        el.style.display = 'none';
       }
       const vp = document.querySelector('[data-devknobs="viewport"]').shadowRoot;
       vp.querySelector('.size').style.visibility = 'hidden';
