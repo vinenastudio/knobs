@@ -314,19 +314,43 @@ function externalImport(href: string, layer: string, order: readonly string[]): 
   return { href, media: "", crossOrigin: null, referrerPolicy: "", rule };
 }
 
+/** An address in a rule's text, or a string, which may hold `url(` as plain words. */
+const URL_OR_STRING = /url\("((?:[^"\\]|\\.)+)"\)|"(?:[^"\\]|\\.)*"/g;
+
+/** The `@font-face` rules of `rule`: itself, or those in it at any depth, in order. */
+function fontFaces(rule: CSSRule): CSSRule[] {
+  if ("cssRules" in rule) return Array.from(rule.cssRules as CSSRuleList).flatMap(fontFaces);
+  return rule.cssText.startsWith("@font-face") ? [rule] : [];
+}
+
 /**
- * `css` with the addresses in its `@font-face` rules made whole from `base`, the sheet's own
+ * A rule's text, the addresses in its `@font-face` rules made whole from `base`, the sheet's own
  * address. A constructed sheet's `baseURL` reaches every other address but a font's, which the
  * browser reads from the document's.
  */
-function wholeFontUrls(css: string, base: string | null): string {
+export function wholeFonts(rule: CSSRule, base: string | null): string {
+  const css = rule.cssText;
   if (!base || !css.includes("@font-face")) return css;
-  return css.replace(/@font-face\s*\{[^}]*\}/g, (face) =>
-    face.replace(/url\("([^"\\]+)"\)/g, (url, address: string) => {
-      if (!URL.canParse(address, base) || address.startsWith("data:")) return url;
-      return `url("${new URL(address, base).href}")`;
-    }),
-  );
+  let out = "";
+  let at = 0;
+  for (const { cssText } of fontFaces(rule)) {
+    const start = css.indexOf(cssText, at);
+    if (start < 0) continue;
+    const whole = cssText.replace(URL_OR_STRING, (text, escaped?: string) => {
+      if (!escaped || /^\s*data:/i.test(escaped)) return text;
+      try {
+        const address = escaped.replace(/\\(?:([0-9a-f]{1,6})\s?|(.))/gi, (_, hex?: string, char?: string) =>
+          hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : (char ?? ""),
+        );
+        return `url(${JSON.stringify(new URL(address, base).href)})`;
+      } catch {
+        return text;
+      }
+    });
+    out += css.slice(at, start) + whole;
+    at = start + cssText.length;
+  }
+  return out + css.slice(at);
 }
 
 /**
@@ -356,7 +380,7 @@ function readSheet(
   for (const rule of rules) {
     if (!isImportRule(rule) || !rule.styleSheet) {
       if ("nameList" in rule && Array.isArray(rule.nameList)) rule.nameList.forEach(named);
-      own.push(wholeFontUrls(rule.cssText, sheet.href));
+      own.push(wholeFonts(rule, sheet.href));
       continue;
     }
     // Each `@layer {}` with no name is a layer of its own, so the sheets of one import share a name.

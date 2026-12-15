@@ -13,6 +13,7 @@ import {
   showsBand,
   syncMirror,
   videoCopyAttributes,
+  wholeFonts,
 } from "../src/engine/underbar";
 
 const PRO = screenOf("iphone-17-pro") as Screen;
@@ -207,5 +208,35 @@ describe("isBodyScroller", () => {
       body: { scrollTop: 40, scrollLeft: 0, scrollHeight: 1000 },
     } as unknown as Document;
     expect(isBodyScroller(scrolledBody, viewOf("visible"))).toBe(true);
+  });
+});
+
+describe("the page's fonts in the copy", () => {
+  const BASE = "https://a.test/css/tokens/site.css";
+  const rule = (cssText: string, cssRules?: CSSRule[]) =>
+    (cssRules ? { cssText, cssRules } : { cssText }) as unknown as CSSRule;
+  const face = (src: string, family = "f") => rule(`@font-face { font-family: "${family}"; src: ${src}; }`);
+
+  test("a relative font address is read from the stylesheet, through braces, escapes and strings", () => {
+    expect(wholeFonts(face('url("../a.woff2") format("woff2"), url("b.woff")'), BASE)).toBe(
+      '@font-face { font-family: "f"; src: url("https://a.test/css/a.woff2") format("woff2"), url("https://a.test/css/tokens/b.woff"); }',
+    );
+    expect(wholeFonts(face('local("No } Font"), url("../a.woff2?x={1}")', "a}b"), BASE)).toContain(
+      'url("https://a.test/css/a.woff2?x={1}")',
+    );
+    for (const quote of [String.raw`\"`, String.raw`\22 `]) {
+      expect(wholeFonts(face(`url("../q${quote}1.woff2")`), BASE)).toContain('url("https://a.test/css/q%221.woff2")');
+    }
+    const named = face('url("DATA:font/woff2,x")', String.raw`url(\"x\")`);
+    expect(wholeFonts(named, BASE)).toBe(named.cssText);
+  });
+
+  test("a font inside other rules is found, and nothing else is touched", () => {
+    const box = rule('.box { --tag: "@font-face {"; clip-path: url("#clip"); background: url("hero.png"); }');
+    expect(wholeFonts(box, BASE)).toBe(box.cssText);
+    const font = face('url("../a.woff2")');
+    const layer = rule(`@layer a {\n  ${box.cssText}\n  ${font.cssText}\n}`, [box, font]);
+    const media = rule(`@media print {\n  ${layer.cssText}\n}`, [layer]);
+    expect(wholeFonts(media, BASE)).toBe(media.cssText.replace("../a.woff2", "https://a.test/css/a.woff2"));
   });
 });
