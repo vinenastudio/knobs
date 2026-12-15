@@ -614,39 +614,61 @@ interface Drift {
 }
 
 /**
- * The band's mirror against what the page shows: the copy of each element of the page with a
- * `data-oracle-color` must have that background color there. The mirror ends each animation
- * at once, so one the page has run, or holds part way, shows otherwise there at once. The
- * copies are told by their order among the elements with the mark, the same in both.
+ * The band's mirror against what the page shows: each element of the page with a
+ * `data-oracle-color` is scrolled into the band, and the pixel drawn in the middle of its copy
+ * must be that color, so what fades it or covers it counts. The mirror ends each animation at
+ * once, so one the page has run, or holds part way, shows otherwise there at once. The copies
+ * are told by their order among the elements with the mark, the same in both.
  */
-async function firstFrame(tab: Page): Promise<{ name: string; want: string; drawn: string }[]> {
-  return tab.evaluate(() => {
-    const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
-    const view = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow;
-    const mirror = shadow?.querySelector<HTMLIFrameElement>('.underbar > iframe');
-    const copyView = mirror?.contentWindow;
-    const copyDoc = mirror?.contentDocument;
-    if (!view || !copyView || !copyDoc?.body) return [{ name: 'the band', want: 'a mirror', drawn: 'none' }];
-    const copies = [...copyDoc.querySelectorAll('[data-oracle-color]')];
-    const wrong = [];
-    for (const [at, node] of [...view.document.querySelectorAll('[data-oracle-color]')].entries()) {
-      const want = (node.getAttribute('data-oracle-color') ?? '').split(',').map(Number);
-      const name = `${node.localName}.${[...node.classList].join('.')}${node.getAttribute('style') ? '[style]' : ''}`;
-      const copy = copies[at];
-      if (!copy) {
-        wrong.push({ name, want: want.join(','), drawn: 'no copy' });
-        continue;
-      }
-      const color = copyView.getComputedStyle(copy).backgroundColor;
-      const drawn = (/rgba?\(([^)]*)\)/.exec(color)?.[1] ?? '').split(',').map(Number);
-      if ((drawn[3] ?? 1) === 0) {
-        wrong.push({ name, want: want.join(','), drawn: `transparent (${color})` });
-      } else if (drawn.slice(0, 3).some((value, channel) => Math.abs(value - (want[channel] ?? 0)) > 40)) {
-        wrong.push({ name, want: want.join(','), drawn: drawn.slice(0, 3).join(',') });
-      }
-    }
-    return wrong;
+async function firstFrame(tab: Page, below: number): Promise<{ name: string; want: string; drawn: string }[]> {
+  const marks = await tab.evaluate(() => {
+    const view = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentWindow;
+    return [...(view?.document.querySelectorAll('[data-oracle-color]') ?? [])].map((node) => {
+      const box = node.getBoundingClientRect();
+      return {
+        name: `${node.localName}.${[...node.classList].join('.')}${node.getAttribute('style') ? '[style]' : ''}`,
+        want: node.getAttribute('data-oracle-color') ?? '',
+        middle: box.top + (view?.scrollY ?? 0) + box.height / 2,
+      };
+    });
   });
+  if (marks.length === 0) return [{ name: 'the page', want: 'elements with a color', drawn: 'none' }];
+  const wrong = [];
+  await bars(tab, false);
+  for (const [at, { name, want, middle }] of marks.entries()) {
+    await scrollFrame(tab, middle - below);
+    const point = await tab.evaluate((at) => {
+      const band = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector('.underbar');
+      const mirror = band?.querySelector('iframe');
+      const copy = mirror?.contentDocument?.querySelectorAll('[data-oracle-color]')[at];
+      if (!band || !mirror?.contentWindow || !copy) return null;
+      const frame = mirror.getBoundingClientRect();
+      const scale = frame.width / mirror.contentWindow.innerWidth;
+      const box = copy.getBoundingClientRect();
+      const x = frame.left + (box.left + box.width / 2) * scale;
+      const y = frame.top + (box.top + box.height / 2) * scale;
+      const shown = band.getBoundingClientRect();
+      return y > shown.top && y < shown.bottom ? { x, y } : null;
+    }, at);
+    if (!point) {
+      wrong.push({ name, want, drawn: 'no copy in the band' });
+      continue;
+    }
+    const shot = await tab.screenshot({ clip: { x: point.x - 1, y: point.y - 1, width: 2, height: 2 } });
+    const drawn = await tab.evaluate(async (data) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const pen = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+      pen?.drawImage(bitmap, 0, 0);
+      return [...(pen?.getImageData(bitmap.width >> 1, bitmap.height >> 1, 1, 1).data ?? [])].slice(0, 3);
+    }, shot.toString('base64'));
+    const channels = want.split(',').map(Number);
+    if (drawn.length < 3 || drawn.some((value, channel) => Math.abs(value - (channels[channel] ?? 0)) > 40)) {
+      wrong.push({ name, want, drawn: drawn.join(',') || 'nothing' });
+    }
+  }
+  await bars(tab, true);
+  await scrollFrame(tab, 0);
+  return wrong;
 }
 
 /** Each marking takes a round of its own, so a mirror with the marks of an earlier check is not taken for this one's. */
@@ -999,7 +1021,7 @@ try {
   await scrollFrame(tab, 0);
   // Its own page has animations the copy must not run again, nor run on from their start.
   if (!target) {
-    const wrong = await firstFrame(tab);
+    const wrong = await firstFrame(tab, first.innerHeight + first.band.height / first.scale / 2);
     check(
       'the mirror shows what the page shows at once: animations run, held part way, and named as the sprite names its own',
       wrong.length === 0,
@@ -1065,14 +1087,15 @@ try {
   const looping = spots.find((spot) => spot.name === 'loop');
   if (looping) {
     await scrollFrame(tab, looping.scroll);
-    await tab.evaluate(() => {
+    const watched = await tab.evaluate(() => {
       const doc = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('.underbar > iframe')?.contentDocument;
       Reflect.set(window, 'oracleSyncs', 0);
-      if (!doc) return;
+      if (!doc) return false;
       // Each sync replaces the mirror's body or changes what is in it: a batch with a change of children is one sync.
       new MutationObserver((records) => {
         if (records.some((record) => record.type === 'childList')) Reflect.set(window, 'oracleSyncs', (Reflect.get(window, 'oracleSyncs') as number) + 1);
       }).observe(doc, { childList: true, subtree: true });
+      return true;
     });
     const count = () =>
       tab.evaluate(() => {
@@ -1087,8 +1110,8 @@ try {
     const turns = end.turns - start.turns;
     check(
       'loop: a looping video under the band makes the mirror sync no more than once',
-      turns >= 3 && syncs <= 1,
-      `${syncs} syncs over ${turns} turns`,
+      watched && turns >= 3 && syncs <= 1,
+      watched ? `${syncs} syncs over ${turns} turns` : 'the mirror has no document to watch',
     );
   }
   // Its own page's code must not run in the mirror: an inline handler, a sound in a shadow root, and a refresh the page asks for.
@@ -1105,6 +1128,27 @@ try {
       return Number(Reflect.get(window, 'oracleMirrorRan') ?? 0);
     });
     check('no code runs in the mirror: an inline handler, a document in an object, a script put in it', ran === 0, `code ran ${ran} times there`);
+    // A link or a form that went through would put a page there that has no such policy, whose script counts itself.
+    const left = await tab.evaluate(async () => {
+      const mirror = () => document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector<HTMLIFrameElement>('.underbar > iframe');
+      const before = Number(Reflect.get(window, 'oracleMirrorRan') ?? 0);
+      const doc = mirror()?.contentDocument;
+      if (!doc?.body) return null;
+      const link = doc.createElement('a');
+      link.href = '/?oracle-link';
+      const form = doc.createElement('form');
+      form.action = '/?oracle-form';
+      doc.body.append(link, form);
+      link.click();
+      form.submit();
+      await new Promise((done) => setTimeout(done, 1500));
+      return { ran: Number(Reflect.get(window, 'oracleMirrorRan') ?? 0) - before, stayed: mirror()?.contentDocument === doc, inert: mirror()?.inert === true };
+    });
+    check(
+      'a link or a form does not take the mirror to another page, and nothing in it takes focus',
+      left !== null && left.ran === 0 && left.stayed && left.inert,
+      left ? `code ran ${left.ran} times, the mirror ${left.stayed ? 'on its document' : 'went away'}, ${left.inert ? 'inert' : 'not inert'}` : 'no mirror',
+    );
     const sound = await tab.evaluate(() => {
       const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
       const live = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentDocument?.querySelector('#sound')?.shadowRoot?.querySelector('audio');

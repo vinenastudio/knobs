@@ -115,6 +115,7 @@ describe("the mirror's policy", () => {
     expect(MIRROR_CSP).toContain("object-src 'none'");
     expect(MIRROR_CSP).toContain("frame-src 'none'");
     expect(MIRROR_CSP).toContain("worker-src 'none'");
+    expect(MIRROR_CSP).toContain("form-action 'none'");
   });
 });
 
@@ -126,6 +127,7 @@ describe("animatedProperty", () => {
     expect(animatedProperty("cssFloat")).toBe("float");
     expect(animatedProperty("cssOffset")).toBe("offset");
     expect(animatedProperty("--glow")).toBe("--glow");
+    expect(animatedProperty("webkitTextStrokeWidth")).toBe("-webkit-text-stroke-width");
   });
 
   test("skips a keyframe's own keys", () => {
