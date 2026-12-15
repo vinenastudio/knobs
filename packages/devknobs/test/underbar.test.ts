@@ -268,16 +268,16 @@ describe("the page's fonts in the copy", () => {
     const tag = counted('.b { --tag: "@font-face"; }', { cssRules: [], selectorText: ".b" });
     const step = counted("0% { color: red; }", { keyText: "0%" });
     // `@keyframes` holds rules too, but no fonts, and a browser gives it no `insertRule`.
-    const steps = rule("@keyframes k { 0% { color: red; } }");
-    Object.assign(steps, { cssRules: [step], appendRule() {} });
-    const A = ".a { color: red; }";
+    const STEPS = "@keyframes k { 0% { color: red; } }";
+    const steps = counted(STEPS, { cssRules: [step], appendRule() {} });
+    const A =".a { color: red; }";
     const TAG = '.b { --tag: "@font-face"; }';
     const layer = (...inside: string[]) => `@layer a {\n  ${inside.join("\n  ")}\n}`;
 
     expect(wholeFonts(rule(layer(A, font.cssText, A), [a, font, a]), BASE)).toBe(layer(A, whole, A));
     expect(wholeFonts(rule(layer(A, TAG), [a, tag]), BASE)).toBe(layer(A, TAG));
     expect(wholeFonts(rule(layer(TAG, font.cssText, A), [tag, font, a]), BASE)).toBe(layer(TAG, whole, A));
-    expect(wholeFonts(rule(layer(steps.cssText, font.cssText), [steps, font]), BASE)).toBe(layer(steps.cssText, whole));
+    expect(wholeFonts(rule(layer(STEPS, font.cssText), [steps, font]), BASE)).toBe(layer(STEPS, whole));
     const named = face('url("../a.woff2")', "@font-face");
     expect(wholeFonts(rule(layer(named.cssText, A), [named, a]), BASE)).toBe(
       layer(named.cssText.replace("../a.woff2", "https://a.test/css/a.woff2"), A),
