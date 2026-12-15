@@ -1,6 +1,6 @@
 # changelog
 
-## Unreleased
+## 0.7.9
 
 - folding and unfolding Samsung's foldables (Galaxy Z Fold 7, Galaxy Z Fold 8 and Galaxy Z Flip 8) draws the turning half's metallic side wall onto one canvas with a static face clip, so Chromium no longer drops compositor tiles or shows diagonal seams mid-fold, and the handover at open no longer dims the turning screen
 - holding a foldable partway open keeps the top readout on the committed posture and lets the device list and fold slider switch back to it
