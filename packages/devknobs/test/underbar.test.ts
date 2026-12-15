@@ -13,6 +13,7 @@ import {
   showsBand,
   syncMirror,
   videoCopyAttributes,
+  wholeFonts,
 } from "../src/engine/underbar";
 
 const PRO = screenOf("iphone-17-pro") as Screen;
@@ -207,5 +208,80 @@ describe("isBodyScroller", () => {
       body: { scrollTop: 40, scrollLeft: 0, scrollHeight: 1000 },
     } as unknown as Document;
     expect(isBodyScroller(scrolledBody, viewOf("visible"))).toBe(true);
+  });
+});
+
+describe("the page's fonts in the copy", () => {
+  const BASE = "https://a.test/css/tokens/site.css";
+  const rule = (cssText: string, cssRules?: CSSRule[]) =>
+    (cssRules ? { cssText, cssRules, insertRule() {} } : { cssText }) as unknown as CSSRule;
+  const face = (src: string, family = "f") => rule(`@font-face { font-family: "${family}"; src: ${src}; }`);
+
+  test("a relative font address is read from the stylesheet, through braces, escapes and strings", () => {
+    expect(wholeFonts(face('url("../a.woff2") format("woff2"), url("b.woff")'), BASE)).toBe(
+      '@font-face { font-family: "f"; src: url("https://a.test/css/a.woff2") format("woff2"), url("https://a.test/css/tokens/b.woff"); }',
+    );
+    expect(wholeFonts(face('local("No } Font"), url("../a.woff2?x={1}")', "a}b"), BASE)).toContain(
+      'url("https://a.test/css/a.woff2?x={1}")',
+    );
+    for (const quote of [String.raw`\"`, String.raw`\22 `]) {
+      expect(wholeFonts(face(`url("../q${quote}1.woff2")`), BASE)).toContain('url("https://a.test/css/q%221.woff2")');
+    }
+    expect(wholeFonts(face(String.raw`url("../a.woff2?v=\\1")`), BASE)).toContain(
+      String.raw`url("https://a.test/css/a.woff2?v=\\1")`,
+    );
+    const named = face('url("DATA:font/woff2,x")', String.raw`url(\"x\")`);
+    expect(wholeFonts(named, BASE)).toBe(named.cssText);
+    // Firefox writes a name with an escaped quote with no quotes around it.
+    const bare = rule(String.raw`@font-face { font-family: a\"b; src: local(a\"b), url("../a.woff2"); }`);
+    expect(wholeFonts(bare, BASE)).toContain('url("https://a.test/css/a.woff2")');
+    expect(wholeFonts(bare, null)).toBe(bare.cssText);
+  });
+
+  test("a font inside other rules is found, and nothing else is touched", () => {
+    const font = face('url("../a.woff2")');
+    const whole = font.cssText.replace("../a.woff2", "https://a.test/css/a.woff2");
+    // A custom property and a condition may hold the very words of the font's rule.
+    const words = `.box { --tag: "@font-face {"; clip-path: url("#clip"); --doc: ${font.cssText}; }`;
+    // A style rule holds rules too, as a browser has it, but never a font.
+    const box = { cssText: words, cssRules: [font], selectorText: ".box" } as unknown as CSSRule;
+    expect(wholeFonts(box, BASE)).toBe(words);
+    const layer = (inside: string) => `@layer a {\n  ${box.cssText}\n  ${inside}\n  ${box.cssText}\n  ${inside}\n}`;
+    const supports = (inside: string) => `@supports (--doc: ${font.cssText}) {\n  ${inside}\n}`;
+    const group = rule(supports(layer(font.cssText)), [rule(layer(font.cssText), [box, font, box, font])]);
+    expect(wholeFonts(group, BASE)).toBe(supports(layer(whole)));
+  });
+
+  test("a big layer's style rules are not written out again to find its fonts", () => {
+    const font = face('url("../a.woff2")');
+    const whole = font.cssText.replace("../a.woff2", "https://a.test/css/a.woff2");
+    let reads = 0;
+    const counted = (text: string, more: object) =>
+      ({
+        ...more,
+        get cssText() {
+          reads += 1;
+          return text;
+        },
+      }) as unknown as CSSRule;
+    const a = counted(".a { color: red; }", { cssRules: [], selectorText: ".a" });
+    const tag = counted('.b { --tag: "@font-face"; }', { cssRules: [], selectorText: ".b" });
+    const step = counted("0% { color: red; }", { keyText: "0%" });
+    // `@keyframes` holds rules too, but no fonts, and a browser gives it no `insertRule`.
+    const STEPS = "@keyframes k { 0% { color: red; } }";
+    const steps = counted(STEPS, { cssRules: [step], appendRule() {} });
+    const A =".a { color: red; }";
+    const TAG = '.b { --tag: "@font-face"; }';
+    const layer = (...inside: string[]) => `@layer a {\n  ${inside.join("\n  ")}\n}`;
+
+    expect(wholeFonts(rule(layer(A, font.cssText, A), [a, font, a]), BASE)).toBe(layer(A, whole, A));
+    expect(wholeFonts(rule(layer(A, TAG), [a, tag]), BASE)).toBe(layer(A, TAG));
+    expect(wholeFonts(rule(layer(TAG, font.cssText, A), [tag, font, a]), BASE)).toBe(layer(TAG, whole, A));
+    expect(wholeFonts(rule(layer(STEPS, font.cssText), [steps, font]), BASE)).toBe(layer(STEPS, whole));
+    const named = face('url("../a.woff2")', "@font-face");
+    expect(wholeFonts(rule(layer(named.cssText, A), [named, a]), BASE)).toBe(
+      layer(named.cssText.replace("../a.woff2", "https://a.test/css/a.woff2"), A),
+    );
+    expect(reads).toBe(0);
   });
 });

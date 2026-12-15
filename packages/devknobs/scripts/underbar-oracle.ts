@@ -134,12 +134,14 @@ const FONT = Buffer.from(
   'base64',
 );
 /**
- * Two sheets the page imports into its layer `b`, after a leading `@layer a, b;`: the first sets the
- * height the page shows, the second only under a media rule that does not hold.
+ * The sheets the page loads. Two it imports into its layer `b`, after a leading `@layer a, b;`: the
+ * first sets the height the page shows, the second only under a media rule that does not hold.
  */
 const IMPORTS: Record<string, string> = {
   '/import.css': '.imported { height: 60px; }',
   '/import-wide.css': '.imported { height: 90px; }',
+  // The page's web font, by an address relative to this sheet and not to the page.
+  '/css/fonts/box.css': '@font-face { font-family: "oracle box"; src: url("../font.woff2") format("woff2"); font-display: block; }',
 };
 /** A document the page nests in an `<object>`, whose script counts each time it runs inside the mirror. */
 const NESTED = `<!doctype html><script>
@@ -152,6 +154,7 @@ let clip: Buffer | null = null;
 
 const page = (away: string, never: string) => `<!doctype html><html data-look="a"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>band oracle</title>
+<link rel="stylesheet" href="/css/fonts/box.css">
 <style>
 html { color-scheme: dark; }
 html:root[data-look=a] { --space: 8rem; font-size: 17px; }
@@ -228,7 +231,6 @@ body .col .gone-specific { animation: fadein 400ms !important; }
  * A web font the page uses, which comes late, after the mirror's first sync and after the page's other loads: the mirror must
  * get it with no change to the page. Held for, so the page shows it once it comes, as an optional one coming that late would not.
  */
-@font-face { font-family: "oracle box"; src: url(/font.woff2) format("woff2"); font-display: block; }
 .boxed { margin: 0; height: 24px; font: 20px/24px "oracle box", system-ui; }
 .url { height: 40px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect class='9vh/' width='8' height='8' fill='%23e5484d'/%3E%3C/svg%3E"); }
 </style><style>
@@ -399,7 +401,7 @@ const serve = (html: () => string) => (request: IncomingMessage, response: Serve
   } else if (path === '/sprite.svg') {
     response.setHeader('content-type', 'image/svg+xml');
     response.end(SPRITE);
-  } else if (path === '/font.woff2') {
+  } else if (path === '/css/font.woff2') {
     // Late each time it is asked for, by the page and by knobs, so it comes once the page's other loads are done.
     response.setHeader('content-type', 'font/woff2');
     setTimeout(() => response.end(FONT), FONT_LATE);

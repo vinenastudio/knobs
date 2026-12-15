@@ -314,6 +314,100 @@ function externalImport(href: string, layer: string, order: readonly string[]): 
   return { href, media: "", crossOrigin: null, referrerPolicy: "", rule };
 }
 
+/** An address in a rule's text, or a string or an escaped character, which may look like the start of one. */
+const URL_OR_WORDS = /url\("((?:[^"\\]|\\.)+)"\)|"(?:[^"\\]|\\.)*"|\\./g;
+
+/**
+ * Does a rule hold rules of its own that may be fonts, as `@media`, `@supports` and `@layer` do?
+ * A style rule and `@keyframes`, which has no `insertRule`, hold none.
+ */
+function holdsRules(rule: CSSRule): rule is CSSGroupingRule {
+  return "insertRule" in rule && !("selectorText" in rule);
+}
+
+/** A `@font-face` rule's text, its addresses made whole from `base`. */
+function wholeFace(css: string, base: string): string {
+  return css.replace(URL_OR_WORDS, (text, escaped?: string) => {
+    if (!escaped || /^\s*data:/i.test(escaped)) return text;
+    try {
+      const address = escaped.replace(/\\(?:([0-9a-f]{1,6})\s?|(.))/gi, (_, hex?: string, char?: string) =>
+        hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : (char ?? ""),
+      );
+      return `url(${JSON.stringify(new URL(address, base).href)})`;
+    } catch {
+      return text;
+    }
+  });
+}
+
+/**
+ * A rule's text, the addresses in its `@font-face` rules made whole from `base`, the sheet's own
+ * address. A constructed sheet's `baseURL` reaches every other address but a font's, which the
+ * browser reads from the document's.
+ */
+export function wholeFonts(rule: CSSRule, base: string | null): string {
+  const css = rule.cssText;
+  return base ? wholeText(rule, css, base) : css;
+}
+
+const FACE = "@font-face";
+
+/** The text of each `@font-face` inside `rule`, in order. A style rule holds none, and a big sheet's are slow to write out, so theirs are not read. */
+function facesIn(rule: CSSGroupingRule): string[] {
+  const faces: string[] = [];
+  for (const inner of Array.from(rule.cssRules)) {
+    if (holdsRules(inner)) {
+      faces.push(...facesIn(inner));
+    } else if (!("cssRules" in inner)) {
+      const text = inner.cssText;
+      if (text.startsWith(FACE)) faces.push(text);
+    }
+  }
+  return faces;
+}
+
+/** `wholeFonts`, with `css` the rule's text, already read. */
+function wholeText(rule: CSSRule, css: string, base: string): string {
+  if (!css.includes(FACE)) return css;
+  if (!holdsRules(rule)) return css.startsWith(FACE) ? wholeFace(css, base) : css;
+  const faces = facesIn(rule);
+  if (faces.length === 0) return css;
+  const places: number[] = [];
+  for (let at = css.indexOf(FACE); at >= 0; at = css.indexOf(FACE, at + FACE.length)) {
+    const next = faces[places.length];
+    if ((next && css.startsWith(next, at)) || faces.some((face) => css.startsWith(face, at))) places.push(at);
+  }
+  if (places.length === faces.length) {
+    // The fonts' rules stand nowhere else, so they are these, in order.
+    let out = "";
+    let from = 0;
+    faces.forEach((face, i) => {
+      out += css.slice(from, places[i]) + wholeFace(face, base);
+      from = (places[i] ?? from) + face.length;
+    });
+    return out + css.slice(from);
+  }
+  // A condition or a custom property holds a font's whole rule, word for word. From the last rule to
+  // the first, each is found at its own place, and never in one of those before it.
+  const first = css.indexOf(FACE);
+  let rest = "";
+  let kept = css.length;
+  let end = css.lastIndexOf("}");
+  for (const inner of Array.from(rule.cssRules).reverse()) {
+    if (end <= first) break;
+    const text = inner.cssText;
+    const start = end < text.length ? -1 : css.lastIndexOf(text, end - text.length);
+    if (start < 0) continue;
+    const whole = wholeText(inner, text, base);
+    if (whole !== text) {
+      rest = whole + css.slice(start + text.length, kept) + rest;
+      kept = start;
+    }
+    end = start;
+  }
+  return css.slice(0, kept) + rest;
+}
+
 /**
  * A sheet's rules as text, each sheet it imports first and on its own, with its own base url:
  * a constructed sheet drops `@import`. One from another origin goes to `reader.external`, where
@@ -341,7 +435,7 @@ function readSheet(
   for (const rule of rules) {
     if (!isImportRule(rule) || !rule.styleSheet) {
       if ("nameList" in rule && Array.isArray(rule.nameList)) rule.nameList.forEach(named);
-      own.push(rule.cssText);
+      own.push(wholeFonts(rule, sheet.href));
       continue;
     }
     // Each `@layer {}` with no name is a layer of its own, so the sheets of one import share a name.
