@@ -4,6 +4,7 @@ import {
   type BoxParts,
   boxParts,
   boxRadius,
+  CSS,
   labelPlace,
   LERP,
   parseRadius,
@@ -229,6 +230,15 @@ describe("boxParts", () => {
     const parts = boxParts([10, 10, 0, 0, 2], 2, 1);
     expect(parts.corner).toEqual({ width: 1, height: 1, radius: 1 });
     expect(parts.pieces["bottom right"]).toBe("translate(1px, 1px)");
+  });
+});
+
+describe("CSS", () => {
+  // A layer for a one pixel border made the box's lines overshoot its corners on phones.
+  test("gives a part no layer of its own", () => {
+    const part = [...CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, selector]) => /\.part\b/.test(selector ?? ""));
+    expect(part.length).toBeGreaterThan(0);
+    for (const [, , body] of part) expect(body).not.toContain("will-change");
   });
 });
 

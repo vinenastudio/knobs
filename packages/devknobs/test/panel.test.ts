@@ -4,7 +4,7 @@ import { apply, reset } from "../src/engine/time";
 import { resolveKeys } from "../src/ui/bindings";
 import { keyChips, overflowBadge } from "../src/ui/footer";
 import { defaultKeys } from "../src/ui/keys";
-import { wallInput } from "../src/ui/panel";
+import { HOST_STYLE, wallInput } from "../src/ui/panel";
 import {
   type Anchor,
   cornerAt,
@@ -33,6 +33,7 @@ import {
   velocity,
 } from "../src/ui/place";
 import { handleHint } from "../src/ui/settings";
+import { CSS } from "../src/ui/styles";
 import { TIP_GAP, TIP_MARGIN, tipAt } from "../src/ui/tooltip";
 
 describe("overflowBadge", () => {
@@ -694,5 +695,30 @@ describe("handleHint", () => {
   test("says how to bring the panel back, with the key in force", () => {
     expect(handleHint(defaultKeys(), true)).toBe("press ⇧K to open knobs");
     expect(handleHint(defaultKeys({ hotkey: "d" }), false)).toBe("press Shift D to open knobs");
+  });
+});
+
+/** A closed panel lies over the page, so it must never take the page's clicks. */
+describe("pointer events", () => {
+  const rules = [...CSS.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+    selector: match[1].trim(),
+    body: match[2],
+  }));
+  const body = (selector: string) => rules.find((rule) => rule.selector === selector)?.body;
+
+  test("the host takes none, and is anchored by its side, not by its style or a popover's inset", () => {
+    expect(HOST_STYLE).toContain("pointer-events:none");
+    expect(HOST_STYLE).not.toMatch(/(left|right):\s*0/);
+    expect(HOST_STYLE).toContain("right:auto;bottom:auto;left:auto");
+  });
+
+  test("the wrapper takes none, past its own all: initial, nor does a hidden handle", () => {
+    expect(body(".wrap")).toMatch(/pointer-events:\s*none/);
+    expect(body('.wrap[data-handle="hidden"][data-open="false"] .handle')).toMatch(/pointer-events:\s*none/);
+  });
+
+  test("the handle and a panel that is out are the only surfaces that take one", () => {
+    const takers = rules.filter((rule) => /pointer-events:\s*auto/.test(rule.body));
+    expect(takers.map((rule) => rule.selector)).toEqual([".handle", '.wrap[data-open="true"] .panel']);
   });
 });

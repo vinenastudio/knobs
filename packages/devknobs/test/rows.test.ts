@@ -425,4 +425,13 @@ describe("the settings' keep edits switch", () => {
     expect(on).toBe(true);
     made.destroy();
   });
+
+  test("the studio's link says whether the panel or the extension sent the visitor", () => {
+    for (const host of [false, true]) {
+      const credit = fake(buildSettings({ host }).view).children.at(-1);
+      expect(credit?.attributes.get("href")).toBe(
+        `https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=${host ? "extension" : "panel"}`,
+      );
+    }
+  });
 });
