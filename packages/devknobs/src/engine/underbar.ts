@@ -264,15 +264,33 @@ interface ExternalSheet {
   media: string;
   crossOrigin: string | null;
   referrerPolicy: string;
-  /** The `@import` that brings it in, where it names a layer or a condition, which a link cannot. */
+  /** The `@import` that brings it in, where that names a layer, which a link cannot. */
   rule: string;
 }
 
 /** What one sync finds as it reads the page's sheets. */
 interface SheetReader {
+  /** The live page's window, which tells what media apply. */
+  view: Window;
   external: ExternalSheet[];
   /** How many layers with no name it has named. */
-  layers: number;
+  unnamed: number;
+  /** The layers so far, in the order the page names them. */
+  order: string[];
+}
+
+/** Where a sheet stands: whether the conditions around it hold now, and the layer it is in, `""` for none. */
+interface SheetPlace {
+  applies: boolean;
+  layer: string;
+}
+
+const inLayer = (outer: string, name: string) => (outer ? `${outer}.${name}` : name);
+
+/** Do a sheet's media, and the support an import asks for, hold in the live page now? */
+function holds(view: Window, media: string, supports = ""): boolean {
+  if (media && media !== "all" && !view.matchMedia(media).matches) return false;
+  return !supports || typeof CSS === "undefined" || CSS.supports(`(${supports})`);
 }
 
 /** The css of a sheet `rule` imports, inside the media, supports and `layer` the import names. */
@@ -285,22 +303,27 @@ function wrapImport(css: string, rule: CSSImportRule, layer: string | null): str
   return wrapped;
 }
 
-/** A sheet `rule` imports from another origin, which neither the page nor a constructed sheet can take in. */
-function externalImport(rule: CSSImportRule): ExternalSheet | null {
-  const href = rule.styleSheet?.href;
-  if (!href) return null;
-  const media = rule.media?.mediaText ?? "";
-  const layer = rule.layerName == null ? "" : rule.layerName ? ` layer(${rule.layerName})` : " layer";
-  const supports = rule.supportsText ? ` supports(${rule.supportsText})` : "";
-  const text = layer || supports ? `@import url(${JSON.stringify(href)})${layer}${supports} ${media};` : "";
-  return { href, media, crossOrigin: null, referrerPolicy: "", rule: text };
+/**
+ * The sheet at `href`, imported from another origin into `layer`, which a constructed sheet
+ * cannot take in. The document's own sheets come before its constructed ones, so an import
+ * into a layer names the layers before it first, to keep their order.
+ */
+function externalImport(href: string, layer: string, order: readonly string[]): ExternalSheet {
+  const before = order.length > 0 ? `@layer ${order.join(", ")};\n` : "";
+  const rule = layer ? `${before}@import url(${JSON.stringify(href)}) layer(${layer});` : "";
+  return { href, media: "", crossOrigin: null, referrerPolicy: "", rule };
 }
 
 /**
  * A sheet's rules as text, each sheet it imports first and on its own, with its own base url:
- * a constructed sheet drops `@import`.
+ * a constructed sheet drops `@import`. One from another origin goes to `reader.external`, where
+ * the conditions around it hold: each sync reads them again.
  */
-function readSheet(sheet: CSSStyleSheet, reader: SheetReader): ReadSheet[] | null {
+function readSheet(
+  sheet: CSSStyleSheet,
+  reader: SheetReader,
+  place: SheetPlace = { applies: true, layer: "" },
+): ReadSheet[] | null {
   let rules: CSSRule[];
   try {
     rules = Array.from(sheet.cssRules);
@@ -308,26 +331,37 @@ function readSheet(sheet: CSSStyleSheet, reader: SheetReader): ReadSheet[] | nul
     return null;
   }
   const media = sheet.media?.mediaText ?? "";
+  const applies = place.applies && holds(reader.view, media);
+  const named = (name: string) => {
+    const layer = inLayer(place.layer, name);
+    if (!reader.order.includes(layer)) reader.order.push(layer);
+  };
   const out: ReadSheet[] = [];
   let own: string[] = [];
   for (const rule of rules) {
     if (!isImportRule(rule) || !rule.styleSheet) {
+      if ("nameList" in rule && Array.isArray(rule.nameList)) rule.nameList.forEach(named);
       own.push(rule.cssText);
       continue;
     }
-    const imported = readSheet(rule.styleSheet, reader);
+    // Each `@layer {}` with no name is a layer of its own, so the sheets of one import share a name.
+    const layer = rule.layerName === "" ? `devknobs-layer-${reader.unnamed++}` : (rule.layerName ?? null);
+    const inner: SheetPlace = {
+      applies: applies && holds(reader.view, rule.media?.mediaText ?? "", rule.supportsText ?? ""),
+      layer: layer === null ? place.layer : inLayer(place.layer, layer),
+    };
+    const imported = readSheet(rule.styleSheet, reader, inner);
     if (!imported) {
-      const external = externalImport(rule);
-      if (external) reader.external.push(external);
-      continue;
+      const { href } = rule.styleSheet;
+      if (href && inner.applies) reader.external.push(externalImport(href, inner.layer, reader.order));
     }
+    if (layer !== null) named(layer);
+    if (!imported) continue;
     // What comes before the import, as a leading `@layer a, b;` that orders the layers, stays before it.
     if (own.length > 0) {
       out.push({ css: own.join("\n"), baseURL: sheet.href, media });
       own = [];
     }
-    // Each `@layer {}` with no name is a layer of its own, so the sheets of one import share a name.
-    const layer = rule.layerName === "" ? `devknobs-layer-${reader.layers++}` : (rule.layerName ?? null);
     for (const read of imported) out.push({ css: wrapImport(read.css, rule, layer), baseURL: read.baseURL, media });
   }
   if (own.length > 0 || out.length === 0) out.push({ css: own.join("\n"), baseURL: sheet.href, media });
@@ -467,14 +501,14 @@ function isKeyframeEffect(effect: AnimationEffect | null): effect is KeyframeEff
 }
 
 /**
- * Every animation of the live page, CSS, transition or script, with what it animates. The
- * mirror ends its own CSS animations at once and runs no script, so each copy is held where the
- * live page holds it now, and synced again once a running one ends.
+ * Add to `held` every animation of `root`, the live page or a shadow root, which a document does
+ * not list: CSS, transition or script, with what it animates. The mirror ends its own CSS
+ * animations at once and runs no script, so each copy is held where the live page holds it now,
+ * and synced again once a running one ends.
  */
-function heldAnimations(doc: Document): Held {
-  const held: Held = { targets: new Map(), settle: Number.POSITIVE_INFINITY };
-  if (typeof doc.getAnimations !== "function") return held;
-  for (const animation of doc.getAnimations()) {
+function holdAnimations(root: DocumentOrShadowRoot, held: Held): void {
+  if (typeof root.getAnimations !== "function") return;
+  for (const animation of root.getAnimations()) {
     const keyframes = animation.effect;
     if (!isKeyframeEffect(keyframes)) continue;
     const { target } = keyframes;
@@ -504,7 +538,23 @@ function heldAnimations(doc: Document): Held {
       }
     }
   }
-  return held;
+}
+
+/**
+ * End each animation a copy of the page starts as it goes in. `MIRROR_CSS` gives them no time,
+ * but a page's own important rule, in a layer or more specific, can win over it, and the copy
+ * would fade in again at each sync.
+ */
+function endAnimations(root: DocumentOrShadowRoot): void {
+  if (typeof root.getAnimations !== "function") return;
+  for (const animation of root.getAnimations()) {
+    try {
+      animation.finish();
+    } catch {
+      // One that never ends has no end to go to: what it moves is held.
+      animation.cancel();
+    }
+  }
 }
 
 /** The declarations that hold `properties` at their values in `computed`, each important. */
@@ -601,6 +651,9 @@ interface Copying {
   ownerSheets: ReadonlySet<Node>;
   canvases: [HTMLCanvasElement, HTMLCanvasElement][];
   videos: [HTMLVideoElement, HTMLVideoElement][];
+  /** The shadow roots of the copy, and `MIRROR_CSS` as a sheet they share: the document's does not reach them. */
+  roots: ShadowRoot[];
+  still: CSSStyleSheet | null;
   /** How many elements have a pseudo-element held, the next one's mark. */
   marks: number;
 }
@@ -663,14 +716,18 @@ function copyElements(liveAll: ArrayLike<Element>, clonedAll: ArrayLike<Element>
     } else if (isHtmlTag(liveEl, "textarea") && isHtmlTag(clonedEl, "textarea")) {
       clonedEl.value = liveEl.value;
     } else if (isHtmlTag(liveEl, "select") && isHtmlTag(clonedEl, "select")) {
-      clonedEl.selectedIndex = liveEl.selectedIndex;
+      for (const [at, option] of Array.from(clonedEl.options).entries()) {
+        option.selected = liveEl.options[at]?.selected === true;
+      }
+      if (!liveEl.multiple) clonedEl.selectedIndex = liveEl.selectedIndex;
     }
 
     if (liveEl.shadowRoot) copyShadow(liveEl.shadowRoot, clonedEl, copying);
 
     const animated = held.targets.size > 0 ? held.targets.get(liveEl) : undefined;
-    const isHtml = isHtmlNamespace(clonedEl);
-    if (!isStyledElement(clonedEl) || (!isHtml && !animated)) continue;
+    // Of a drawing, only the whole of it can be fixed or sticky.
+    const isBox = isHtmlNamespace(clonedEl) || tag === "svg";
+    if (!isStyledElement(clonedEl) || (!isBox && !animated)) continue;
     const computed = liveWin.getComputedStyle(liveEl);
     if (animated) {
       for (const [pseudo, properties] of animated) {
@@ -688,7 +745,7 @@ function copyElements(liveAll: ArrayLike<Element>, clonedAll: ArrayLike<Element>
         heldRules += `[data-devknobs-held="${key}"]${pseudo}{${declarations}}\n`;
       }
     }
-    if (!isHtml) continue;
+    if (!isBox) continue;
     const { position } = computed;
     if (position === "fixed") {
       clonedEl.style.setProperty("display", "none", "important");
@@ -712,7 +769,11 @@ function copyShadow(liveRoot: ShadowRoot, clonedHost: Element, copying: Copying)
   } catch {
     return;
   }
+  // A form sent in a shadow root is not heard in the document.
+  clonedRoot.addEventListener("submit", refuse, { capture: true });
   clonedRoot.replaceChildren(...Array.from(liveRoot.childNodes, (child) => targetDoc.importNode(child, true)));
+  copying.roots.push(clonedRoot);
+  holdAnimations(liveRoot, copying.held);
   const heldRules = copyElements(liveRoot.querySelectorAll("*"), clonedRoot.querySelectorAll("*"), copying);
   const sheets: CSSStyleSheet[] = [];
   for (const sheet of liveRoot.adoptedStyleSheets ?? []) {
@@ -722,6 +783,8 @@ function copyShadow(liveRoot: ShadowRoot, clonedHost: Element, copying: Copying)
       if (built) sheets.push(built);
     }
   }
+  copying.still ??= makeSheet(targetWin, MIRROR_CSS, null);
+  if (copying.still) sheets.push(copying.still);
   const heldSheet = heldRules ? makeSheet(targetWin, heldRules, null) : null;
   if (heldSheet) sheets.push(heldSheet);
   if (sheets.length > 0) clonedRoot.adoptedStyleSheets = sheets;
@@ -804,7 +867,7 @@ export function syncMirror(
 
   const ownerSheets = new Set<Node>();
   const orderedSheets: ReadSheet[] = [];
-  const reader: SheetReader = { external: [], layers: 0 };
+  const reader: SheetReader = { view: liveWin, external: [], unnamed: 0, order: [] };
   for (const sheet of Array.from(liveDoc.styleSheets)) {
     const node = sheet.ownerNode;
     if (sheet.disabled) {
@@ -837,7 +900,8 @@ export function syncMirror(
   const liveBody = liveDoc.body;
   const clonedBody = targetDoc.importNode(liveBody, true);
   dropHandlers(clonedBody);
-  const held = heldAnimations(liveDoc);
+  const held: Held = { targets: new Map(), settle: Number.POSITIVE_INFINITY };
+  holdAnimations(liveDoc, held);
   const copying: Copying = {
     targetDoc,
     targetWin,
@@ -848,6 +912,8 @@ export function syncMirror(
     ownerSheets,
     canvases: [],
     videos: [],
+    roots: [],
+    still: null,
     marks: 0,
   };
   const heldRules = copyElements(liveBody.getElementsByTagName("*"), clonedBody.getElementsByTagName("*"), copying);
@@ -857,6 +923,7 @@ export function syncMirror(
 
   if (targetDoc.body) targetDoc.body.replaceWith(clonedBody);
   else targetHtml.appendChild(clonedBody);
+  for (const root of [targetDoc, ...copying.roots]) endAnimations(root);
 
   for (const [liveCanvas, clonedCanvas] of copying.canvases) {
     if (liveCanvas.width <= 0 || liveCanvas.height <= 0) continue;
@@ -1032,8 +1099,16 @@ export function createUnderbar(glass: HTMLElement, frame: HTMLIFrameElement): Un
     // Should it go to another document all the same, which has no policy of ours, it is taken down and made again.
     node.addEventListener?.("load", () => {
       const doc = node.contentDocument;
-      if (mirror !== node || (doc && (guarded.has(doc) || doc.URL === "about:blank"))) return;
-      clearMirror();
+      if (mirror !== node || (doc && guarded.has(doc))) return;
+      if (doc?.head && doc.URL === "about:blank") {
+        // A browser may put its empty document in late, over the one that was synced: that one is taken, and synced again.
+        guardScripts(doc, doc.head);
+        mirrorState = emptyMirrorState();
+        taken = "";
+        changed = true;
+      } else {
+        clearMirror();
+      }
       soon();
     });
     return node;

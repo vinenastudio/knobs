@@ -616,9 +616,10 @@ interface Drift {
 /**
  * The band's mirror against what the page shows: each element of the page with a
  * `data-oracle-color` is scrolled into the band, and the pixel drawn in the middle of its copy
- * must be that color, so what fades it or covers it counts. The mirror ends each animation at
- * once, so one the page has run, or holds part way, shows otherwise there at once. The copies
- * are told by their order among the elements with the mark, the same in both.
+ * must be that color at the first frame after a sync, so what fades it or covers it counts. The
+ * mirror ends each animation at once, so one the page has run, or holds part way, shows
+ * otherwise there at once. The copies are told by their order among the elements with the mark,
+ * the same in both.
  */
 async function firstFrame(tab: Page, below: number): Promise<{ name: string; want: string; drawn: string }[]> {
   const marks = await tab.evaluate(() => {
@@ -637,9 +638,26 @@ async function firstFrame(tab: Page, below: number): Promise<{ name: string; wan
   await bars(tab, false);
   for (const [at, { name, want, middle }] of marks.entries()) {
     await scrollFrame(tab, middle - below);
-    const point = await tab.evaluate((at) => {
-      const band = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot?.querySelector('.underbar');
+    const point = await tab.evaluate(async (at) => {
+      const shadow = document.querySelector('[data-devknobs="viewport"]')?.shadowRoot;
+      const page = shadow?.querySelector<HTMLIFrameElement>('iframe[data-devknobs-frame]')?.contentDocument;
+      const band = shadow?.querySelector('.underbar');
       const mirror = band?.querySelector('iframe');
+      // A change in the page makes the mirror sync: its new body is held at its first frame, before an animation it starts again can end.
+      const root = mirror?.contentDocument?.documentElement;
+      if (!page?.body || !root) return null;
+      const fresh = await new Promise<boolean>((done) => {
+        const watch = new MutationObserver((records) => {
+          if (!records.some((record) => [...record.addedNodes].some((node) => node.nodeName === 'BODY'))) return;
+          watch.disconnect();
+          for (const animation of root.ownerDocument.getAnimations()) animation.pause();
+          done(true);
+        });
+        watch.observe(root, { childList: true });
+        setTimeout(() => done(false), 5000);
+        page.body.toggleAttribute('data-oracle-turn');
+      });
+      if (!fresh) return null;
       const copy = mirror?.contentDocument?.querySelectorAll('[data-oracle-color]')[at];
       if (!band || !mirror?.contentWindow || !copy) return null;
       const frame = mirror.getBoundingClientRect();
