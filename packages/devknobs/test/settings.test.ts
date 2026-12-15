@@ -109,8 +109,8 @@ describe("the links after send feedback", () => {
     Object.defineProperty(globalThis, "location", { configurable: true, value: { href: "https://example.com/secret?token=x" } });
     for (const [node, href] of [
       [githubRow(), "https://github.com/vinenastudio/knobs"],
-      [creditRow(false), vinenaUrl(false)],
-      [creditRow(true), vinenaUrl(true)],
+      [creditRow(false), "https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=panel"],
+      [creditRow(true), "https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=extension"],
     ] as const) {
       const link = fake(node).tag === "a" ? fake(node) : fake(node).all().find((one) => one.tag === "a");
       expect(link?.getAttribute("href")).toBe(href);
