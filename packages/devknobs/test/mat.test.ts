@@ -101,9 +101,9 @@ describe("angle guides", () => {
 });
 
 describe("mat colors", () => {
-  test("every named color has a paint entry and formats a radial gradient", () => {
+  test("every named color has a paint, and its stops make the mat's gradient", () => {
     expect(Object.keys(MAT_COLORS).sort()).toEqual([...MAT_COLOR_NAMES].sort());
-    expect(matGradient(MAT_COLORS.blue.srgb)).toMatch(/^radial-gradient\(/);
+    expect(matGradient(["red", "green", "blue"])).toBe("radial-gradient(140% 100% at 50% 0%, red, green 60%, blue)");
   });
 
   test("each is dark under light lines, lighter up top, and has its stops in P3 too", () => {
