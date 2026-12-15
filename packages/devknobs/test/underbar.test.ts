@@ -229,14 +229,21 @@ describe("the page's fonts in the copy", () => {
     }
     const named = face('url("DATA:font/woff2,x")', String.raw`url(\"x\")`);
     expect(wholeFonts(named, BASE)).toBe(named.cssText);
+    // Firefox writes a name with an escaped quote with no quotes around it.
+    const bare = rule(String.raw`@font-face { font-family: a\"b; src: local(a\"b), url("../a.woff2"); }`);
+    expect(wholeFonts(bare, BASE)).toContain('url("https://a.test/css/a.woff2")');
+    expect(wholeFonts(bare, null)).toBe(bare.cssText);
   });
 
   test("a font inside other rules is found, and nothing else is touched", () => {
-    const box = rule('.box { --tag: "@font-face {"; clip-path: url("#clip"); background: url("hero.png"); }');
-    expect(wholeFonts(box, BASE)).toBe(box.cssText);
     const font = face('url("../a.woff2")');
-    const layer = rule(`@layer a {\n  ${box.cssText}\n  ${font.cssText}\n}`, [box, font]);
-    const media = rule(`@media print {\n  ${layer.cssText}\n}`, [layer]);
-    expect(wholeFonts(media, BASE)).toBe(media.cssText.replace("../a.woff2", "https://a.test/css/a.woff2"));
+    const whole = font.cssText.replace("../a.woff2", "https://a.test/css/a.woff2");
+    // A custom property and a condition may hold the very words of the font's rule.
+    const box = rule(`.box { --tag: "@font-face {"; clip-path: url("#clip"); --doc: ${font.cssText}; }`);
+    expect(wholeFonts(box, BASE)).toBe(box.cssText);
+    const layer = (inside: string) => `@layer a {\n  ${box.cssText}\n  ${inside}\n  ${box.cssText}\n  ${inside}\n}`;
+    const supports = (inside: string) => `@supports (--doc: ${font.cssText}) {\n  ${inside}\n}`;
+    const group = rule(supports(layer(font.cssText)), [rule(layer(font.cssText), [box, font, box, font])]);
+    expect(wholeFonts(group, BASE)).toBe(supports(layer(whole)));
   });
 });

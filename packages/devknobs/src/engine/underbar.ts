@@ -314,13 +314,27 @@ function externalImport(href: string, layer: string, order: readonly string[]): 
   return { href, media: "", crossOrigin: null, referrerPolicy: "", rule };
 }
 
-/** An address in a rule's text, or a string, which may hold `url(` as plain words. */
-const URL_OR_STRING = /url\("((?:[^"\\]|\\.)+)"\)|"(?:[^"\\]|\\.)*"/g;
+/** An address in a rule's text, or a string or an escaped character, which may look like the start of one. */
+const URL_OR_WORDS = /url\("((?:[^"\\]|\\.)+)"\)|"(?:[^"\\]|\\.)*"|\\./g;
 
-/** The `@font-face` rules of `rule`: itself, or those in it at any depth, in order. */
-function fontFaces(rule: CSSRule): CSSRule[] {
-  if ("cssRules" in rule) return Array.from(rule.cssRules as CSSRuleList).flatMap(fontFaces);
-  return rule.cssText.startsWith("@font-face") ? [rule] : [];
+/** Does a rule hold rules of its own that may be fonts, as `@media`, `@supports` and `@layer` do? */
+function holdsRules(rule: CSSRule): rule is CSSGroupingRule {
+  return "cssRules" in rule && !("selectorText" in rule);
+}
+
+/** A `@font-face` rule's text, its addresses made whole from `base`. */
+function wholeFace(css: string, base: string): string {
+  return css.replace(URL_OR_WORDS, (text, escaped?: string) => {
+    if (!escaped || /^\s*data:/i.test(escaped)) return text;
+    try {
+      const address = escaped.replace(/\\(?:([0-9a-f]{1,6})\s?|(.))/gi, (_, hex?: string, char?: string) =>
+        hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : (char ?? ""),
+      );
+      return `url(${JSON.stringify(new URL(address, base).href)})`;
+    } catch {
+      return text;
+    }
+  });
 }
 
 /**
@@ -331,26 +345,24 @@ function fontFaces(rule: CSSRule): CSSRule[] {
 export function wholeFonts(rule: CSSRule, base: string | null): string {
   const css = rule.cssText;
   if (!base || !css.includes("@font-face")) return css;
-  let out = "";
-  let at = 0;
-  for (const { cssText } of fontFaces(rule)) {
-    const start = css.indexOf(cssText, at);
+  if (!holdsRules(rule)) return css.startsWith("@font-face") ? wholeFace(css, base) : css;
+  // From the last rule to the first, so each is found at its own place, and never in a condition or
+  // a custom property before it that holds the same words.
+  let rest = "";
+  let kept = css.length;
+  let end = css.lastIndexOf("}");
+  for (const inner of Array.from(rule.cssRules).reverse()) {
+    const text = inner.cssText;
+    const start = end < text.length ? -1 : css.lastIndexOf(text, end - text.length);
     if (start < 0) continue;
-    const whole = cssText.replace(URL_OR_STRING, (text, escaped?: string) => {
-      if (!escaped || /^\s*data:/i.test(escaped)) return text;
-      try {
-        const address = escaped.replace(/\\(?:([0-9a-f]{1,6})\s?|(.))/gi, (_, hex?: string, char?: string) =>
-          hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : (char ?? ""),
-        );
-        return `url(${JSON.stringify(new URL(address, base).href)})`;
-      } catch {
-        return text;
-      }
-    });
-    out += css.slice(at, start) + whole;
-    at = start + cssText.length;
+    const whole = wholeFonts(inner, base);
+    if (whole !== text) {
+      rest = whole + css.slice(start + text.length, kept) + rest;
+      kept = start;
+    }
+    end = start;
   }
-  return out + css.slice(at);
+  return css.slice(0, kept) + rest;
 }
 
 /**
