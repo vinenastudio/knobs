@@ -344,18 +344,51 @@ function wholeFace(css: string, base: string): string {
  */
 export function wholeFonts(rule: CSSRule, base: string | null): string {
   const css = rule.cssText;
-  if (!base || !css.includes("@font-face")) return css;
-  if (!holdsRules(rule)) return css.startsWith("@font-face") ? wholeFace(css, base) : css;
-  // From the last rule to the first, so each is found at its own place, and never in a condition or
-  // a custom property before it that holds the same words.
+  return base ? wholeText(rule, css, base) : css;
+}
+
+const FACE = "@font-face";
+
+/** The text of each `@font-face` inside `rule`, in order. A style rule holds none, and a big sheet's are slow to write out, so theirs are not read. */
+function facesIn(rule: CSSGroupingRule): string[] {
+  const faces: string[] = [];
+  for (const inner of Array.from(rule.cssRules)) {
+    if (holdsRules(inner)) faces.push(...facesIn(inner));
+    else if (!("selectorText" in inner) && inner.cssText.startsWith(FACE)) faces.push(inner.cssText);
+  }
+  return faces;
+}
+
+/** `wholeFonts`, with `css` the rule's text, already read. */
+function wholeText(rule: CSSRule, css: string, base: string): string {
+  if (!css.includes(FACE)) return css;
+  if (!holdsRules(rule)) return css.startsWith(FACE) ? wholeFace(css, base) : css;
+  const faces = facesIn(rule);
+  if (faces.length === 0) return css;
+  if (css.split(FACE).length - 1 === faces.length) {
+    // The words stand nowhere but in the fonts' own rules, so each is the next one.
+    let out = "";
+    let from = 0;
+    for (const face of faces) {
+      const start = css.indexOf(face, from);
+      if (start < 0) continue;
+      out += css.slice(from, start) + wholeFace(face, base);
+      from = start + face.length;
+    }
+    return out + css.slice(from);
+  }
+  // A condition or a custom property holds the same words. From the last rule to the first, each is
+  // found at its own place, and never in one of those before it.
+  const first = css.indexOf(FACE);
   let rest = "";
   let kept = css.length;
   let end = css.lastIndexOf("}");
   for (const inner of Array.from(rule.cssRules).reverse()) {
+    if (end <= first) break;
     const text = inner.cssText;
     const start = end < text.length ? -1 : css.lastIndexOf(text, end - text.length);
     if (start < 0) continue;
-    const whole = wholeFonts(inner, base);
+    const whole = wholeText(inner, text, base);
     if (whole !== text) {
       rest = whole + css.slice(start + text.length, kept) + rest;
       kept = start;

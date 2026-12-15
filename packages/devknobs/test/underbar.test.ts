@@ -251,4 +251,23 @@ describe("the page's fonts in the copy", () => {
     const group = rule(supports(layer(font.cssText)), [rule(layer(font.cssText), [box, font, box, font])]);
     expect(wholeFonts(group, BASE)).toBe(supports(layer(whole)));
   });
+
+  test("a big layer's style rules are not written out again to find its fonts", () => {
+    const font = face('url("../a.woff2")');
+    const whole = font.cssText.replace("../a.woff2", "https://a.test/css/a.woff2");
+    let reads = 0;
+    const style = {
+      cssRules: [],
+      selectorText: ".a",
+      get cssText() {
+        reads += 1;
+        return ".a { color: red; }";
+      },
+    } as unknown as CSSRule;
+    const layer = (inside: string) => `@layer a {\n  .a { color: red; }\n  ${inside}\n  .a { color: red; }\n}`;
+    expect(wholeFonts(rule(layer(font.cssText), [style, font, style]), BASE)).toBe(layer(whole));
+    const words = layer('.b { --tag: "@font-face"; }');
+    expect(wholeFonts(rule(words, [style, style]), BASE)).toBe(words);
+    expect(reads).toBe(0);
+  });
 });
