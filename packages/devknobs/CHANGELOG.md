@@ -7,6 +7,7 @@
 - clearing the loading veil behind the mat once a device change finishes leaves no hidden backdrop layer in front of the mat
 - in the Chrome extension, a device whose bezel image ran before the extension's base address arrived retries once it does instead of falling back to the drawn mock
 - the page under Safari's bottom bar lines up with the page again: an element a script or a CSS animation moves shows where the page has it, a playing video keeps its size and the styles that match it, a canvas shows its drawing, `@media (scripting: none)` and `noscript` no longer add space there, sheets a stylesheet pulls in with `@import` apply, and a sticky element keeps its stacking. scripts still never run in that copy of the page
+- the page under Safari's bottom bar uses the page's own web font when a stylesheet in another folder names the font by a relative address. the font was asked for at the wrong address, so the text there was drawn in a fallback font and lines broke in other places
 
 ## 0.7.8
 

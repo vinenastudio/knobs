@@ -315,6 +315,21 @@ function externalImport(href: string, layer: string, order: readonly string[]): 
 }
 
 /**
+ * `css` with the addresses in its `@font-face` rules made whole from `base`, the sheet's own
+ * address. A constructed sheet's `baseURL` reaches every other address but a font's, which the
+ * browser reads from the document's.
+ */
+function wholeFontUrls(css: string, base: string | null): string {
+  if (!base || !css.includes("@font-face")) return css;
+  return css.replace(/@font-face\s*\{[^}]*\}/g, (face) =>
+    face.replace(/url\("([^"\\]+)"\)/g, (url, address: string) => {
+      if (!URL.canParse(address, base) || address.startsWith("data:")) return url;
+      return `url("${new URL(address, base).href}")`;
+    }),
+  );
+}
+
+/**
  * A sheet's rules as text, each sheet it imports first and on its own, with its own base url:
  * a constructed sheet drops `@import`. One from another origin goes to `reader.external`, where
  * the conditions around it hold: each sync reads them again.
@@ -341,7 +356,7 @@ function readSheet(
   for (const rule of rules) {
     if (!isImportRule(rule) || !rule.styleSheet) {
       if ("nameList" in rule && Array.isArray(rule.nameList)) rule.nameList.forEach(named);
-      own.push(rule.cssText);
+      own.push(wholeFontUrls(rule.cssText, sheet.href));
       continue;
     }
     // Each `@layer {}` with no name is a layer of its own, so the sheets of one import share a name.
