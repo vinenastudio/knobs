@@ -21,10 +21,9 @@ export default defineConfig({
   ],
   overrides: [
     {
-      // Scripts ego-browser runs: node with ego's taskSpace, and page.evaluate bodies in the page.
+      // Node, with page.evaluate bodies that run in the page.
       env: { browser: true, node: true },
-      files: ['**/*.ego.mjs'],
-      globals: { taskSpace: 'readonly' },
+      files: ['packages/extension/scripts/store-shots.mjs'],
       rules: { 'no-console': 'off' },
     },
     {
