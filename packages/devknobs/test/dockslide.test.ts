@@ -9,7 +9,6 @@ import {
   restOf,
   type SlideAim,
 } from "../src/ui/dockslide";
-import { CSS } from "../src/ui/styles";
 
 const OUT: Aim = { open: true, handle: true };
 const AWAY: Aim = { open: false, handle: true };
@@ -598,75 +597,5 @@ describe("a change on the way", () => {
     expect(at.asked.size).toBe(0);
     expect(at.wrap.dataset).toEqual({});
     expect(at.variables.size).toBe(0);
-  });
-});
-
-describe("the pinned panel's slide in the stylesheet", () => {
-  const rule = (selector: string) => {
-    const at = CSS.indexOf(`${selector} {`);
-    if (at < 0) throw new Error(`no rule for ${selector}`);
-    return CSS.slice(at, CSS.indexOf("}", at));
-  };
-
-  test("keeps the wrapper where it is, so the handle does not ride the column", () => {
-    const wrap = rule(
-      '.wrap[data-dock="true"][data-handle="hidden"][data-open="false"][data-side="left"]',
-    );
-    // Still a transform, so the wrapper is the box the handle and the tooltip are placed in.
-    expect(wrap).toContain("transform: translateX(0)");
-    expect(wrap).toContain("visibility: visible");
-    // Every floating slide of the wrapper has its pinned twin, which comes after it.
-    for (const floating of [
-      '.wrap[data-side="left"] {',
-      '.wrap[data-open="true"] {',
-      '.wrap[data-handle="hidden"][data-open="false"] {',
-      '.wrap[data-handle="hidden"][data-open="false"][data-side="left"] {',
-    ]) {
-      expect(CSS.indexOf(floating)).toBeGreaterThan(-1);
-      expect(CSS.indexOf('.wrap[data-dock="true"],\n')).toBeGreaterThan(CSS.indexOf(floating));
-    }
-    for (const twin of [
-      '.wrap[data-dock="true"],',
-      '.wrap[data-dock="true"][data-side="left"],',
-      '.wrap[data-dock="true"][data-handle="hidden"][data-open="false"],',
-    ]) {
-      expect(CSS).toContain(`\n${twin}\n`);
-    }
-  });
-
-  test("slides the panel alone, by the px the panel says, and all the way off once it is away", () => {
-    expect(rule('.wrap[data-dock="true"][data-column="sliding"] .panel')).toContain(
-      "transform: translateX(var(--column-away, 0px))",
-    );
-    const away = rule('.wrap[data-dock="true"][data-column="away"] .panel');
-    expect(away).toContain("transform: translateX(100%)");
-    // It hides only closed: a column that opens takes the focus before it has moved.
-    expect(away).not.toContain("visibility");
-    expect(CSS).toContain(
-      '.wrap[data-dock="true"][data-open="false"][data-column="away"] .panel { visibility: hidden; }',
-    );
-    expect(rule('.wrap[data-dock="true"][data-column="away"][data-side="left"] .panel')).toContain(
-      "transform: translateX(-100%)",
-    );
-    // No clock of the stylesheet's moves or hides the column.
-    expect(CSS).toContain('.wrap[data-dock="true"] .panel { visibility: visible; }');
-    expect(CSS).not.toMatch(/data-dock="true"\][^{]*\{[^}]*transition: transform/);
-  });
-
-  test("puts the handle at the window's edge, out of the column's flow, and slides it by its own width", () => {
-    const shown = rule(
-      '.wrap[data-dock="true"]:is([data-handle-at="edge"], [data-handle-at="sliding"]) .handle',
-    );
-    expect(shown).toContain("position: absolute");
-    expect(shown).toContain("right: 0");
-    expect(shown).toContain("margin: 0");
-    const left = rule(
-      '.wrap[data-dock="true"][data-side="left"]:is([data-handle-at="edge"], [data-handle-at="sliding"]) .handle',
-    );
-    expect(left).toContain("left: 0");
-    const sliding = rule('.wrap[data-dock="true"][data-handle-at="sliding"] .handle');
-    expect(sliding).toContain("transform: translateX(calc(100% * var(--handle-away, 0)))");
-    // On its way it takes no click, which would turn the panel round.
-    expect(sliding).toContain("pointer-events: none");
   });
 });

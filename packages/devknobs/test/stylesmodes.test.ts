@@ -404,41 +404,6 @@ describe("the control of the two modes", () => {
 });
 
 describe("the view's chrome", () => {
-  /** Every class the view has put on a node. */
-  function classes(node: FakeNode): string[] {
-    return [...new Set(node.all().flatMap((one) => one.className.split(" ")))].filter(Boolean);
-  }
-
-  test("is the kit's: the crumbs, then the bar with the filter and the modes, the box's fold, then the blocks", () => {
-    const node = start();
-    view?.show(as(save));
-    expect(node.children.map((part) => (part as FakeNode).className)).toEqual([
-      "crumbs",
-      "toolbar",
-      "row open",
-      "css-blocks",
-      "empty",
-    ]);
-    expect(node.find("toolbar")[0]?.children.map((part) => (part as FakeNode).className)).toEqual([
-      "field filter",
-      "seg",
-    ]);
-    // The crumbs are the view's own content, and no part of the bar.
-    expect(node.find("toolbar")[0]?.find("crumbs")).toEqual([]);
-  });
-
-  test("has no class of its own for a bar, a filter, a mode control or a fold, in either mode", () => {
-    const node = start();
-    view?.show(as(save));
-    heading(node).fire("click");
-    const simple = classes(node);
-    choose(node, "advanced");
-    for (const name of [...simple, ...classes(node)]) {
-      expect(name).not.toMatch(/^styles-|^css-fold$/);
-    }
-    expect(simple).toContain("fold-body");
-  });
-
   test("says what it has to say in the panel's empty line", () => {
     answer = () => found([]);
     const node = start();

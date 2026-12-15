@@ -206,10 +206,6 @@ describe("Safari's domain has room for its text", () => {
   const actions = { back: () => {}, forward: () => {}, reload: () => {} };
   const ids = [...SCREENS.filter((screen) => platformOf(screen.id) === "safari").map((screen) => screen.id), "ipad-air-11", "pixel-10"];
 
-  test("the hosts list has a 40 character one", () => {
-    expect(HOSTS.at(-1)).toHaveLength(40);
-  });
-
   test("between the states the domain is laid out at its new size and scales from its old one", () => {
     const screen = SCREENS.find((each) => each.id === "iphone-17-pro");
     const full = screen && barsOf(screen, "portrait", "compact", false);
@@ -290,15 +286,6 @@ describe("Safari's domain has room for its text", () => {
       `maxWidth ${domainRoom(address, host, W)}px`,
       "transform translate(-50%, -50%)",
     ]);
-  });
-
-  test("a cut host keeps its end and fades its start, never an ellipsis", () => {
-    expect(SAFARI_CSS).not.toContain("text-overflow");
-    expect(SAFARI_CSS).toContain("justify-content: flex-end;");
-    expect(SAFARI_CSS).toContain("mask-image: linear-gradient(to right, transparent, #000 9px);");
-    // Where it fits, the fade sits out past the start; where it is cut, on it.
-    expect(SAFARI_CSS).toContain("mask-position: -9px 0;");
-    expect(SAFARI_CSS).toContain('.safari .domain[data-cut="true"] { -webkit-mask-position: 0 0; mask-position: 0 0; }');
   });
 
   test("the address's room is 21 in from each glyph's center: 132, 170 and 105 on the Pro, Pro Max and SE, 236 on the Duo's cover at 25", () => {

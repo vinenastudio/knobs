@@ -249,17 +249,3 @@ export function leave(): void {
   active = null;
   for (const name of GLOBALS) Reflect.deleteProperty(globalThis, name);
 }
-
-interface Rule {
-  selector: string;
-  body: string;
-}
-
-/** Every rule in a stylesheet. At-rules fall away and leave the rules inside. */
-export function rules(css: string): Rule[] {
-  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  return [...bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
-    selector: (match[1] ?? "").trim(),
-    body: match[2] ?? "",
-  }));
-}

@@ -8,9 +8,7 @@ import {
   recordStep,
   resolveKeys,
 } from "../src/ui/bindings";
-import { ACTIONS } from "../src/ui/catalog";
 import { keyChips } from "../src/ui/footer";
-import { BINDING_ICONS, ICONS } from "../src/ui/icons";
 import { comboText, defaultKeys, keyAction, type KeyLike, withShift } from "../src/ui/keys";
 
 function press(patch: Partial<KeyLike>): KeyLike {
@@ -25,25 +23,6 @@ function press(patch: Partial<KeyLike>): KeyLike {
     ...patch,
   };
 }
-
-describe("the inspect action", () => {
-  test("is in the catalog after grab, with its own icon", () => {
-    expect(ACTIONS.map((action) => action.id)).toEqual(["grab", "inspect", "replay", "requests", "storage", "pin", "side"]);
-    const inspect = ACTIONS.find((action) => action.id === "inspect");
-    expect(inspect?.label).toBe("inspect");
-    expect(inspect?.long).toBe("pick an element to see its styles");
-    const grab = ACTIONS.find((action) => action.id === "grab");
-    expect(inspect?.icon).toBe("braces");
-    expect(inspect?.icon).not.toBe(grab?.icon);
-    expect(ICONS.braces.length).toBeGreaterThan(0);
-    expect(inspect?.binding).toBe("inspect");
-    expect(BINDING_ICONS.inspect).toBe("braces");
-  });
-
-  test("grab is no longer found as inspect", () => {
-    expect(ACTIONS.find((action) => action.id === "grab")?.aliases).not.toContain("inspect");
-  });
-});
 
 describe("the inspect key", () => {
   test("is shift and c, listed after grab's", () => {

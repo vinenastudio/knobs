@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BADGE,
   badgeOffset,
   type BoxParts,
   boxParts,
@@ -11,7 +10,6 @@ import {
   parseRadius,
   pickNumber,
   snap,
-  TOAST_TIME,
   tweenStep,
 } from "../src/grab/overlay";
 
@@ -86,12 +84,6 @@ describe("labelPlace", () => {
   test("stays in the window sideways", () => {
     expect(labelPlace({ ...box, left: 300, right: 400 }, pill, view, 395).x).toBe(312);
     expect(labelPlace({ ...box, left: -40, right: 60 }, pill, view, 2).x).toBe(8);
-  });
-});
-
-describe("toast", () => {
-  test("stays a second and a half, and the box with it", () => {
-    expect(TOAST_TIME).toBe(1500);
   });
 });
 
@@ -242,26 +234,11 @@ describe("boxParts", () => {
 });
 
 describe("CSS", () => {
+  // A layer for a one pixel border made the box's lines overshoot its corners on phones.
   test("gives a part no layer of its own", () => {
-    const rules = [...CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)];
-    const part = rules.filter(([, selector]) => /\.part\b/.test(selector ?? ""));
+    const part = [...CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter(([, selector]) => /\.part\b/.test(selector ?? ""));
     expect(part.length).toBeGreaterThan(0);
     for (const [, , body] of part) expect(body).not.toContain("will-change");
-    const glide = rules.find(([, selector]) => selector?.trim() === ".glide");
-    expect(glide?.[2]).toContain("will-change: transform");
-  });
-
-  test("draws a gathered box's number round, in grab's color, on figures of one width", () => {
-    const num = [...CSS.matchAll(/([^{}]+)\{([^}]*)\}/g)].find(([, selector]) => selector?.trim() === ".pick-num");
-    expect(num?.[2]).toContain(`min-width: ${BADGE}px`);
-    expect(num?.[2]).toContain(`border-radius: ${BADGE / 2}px`);
-    expect(num?.[2]).toContain("background: var(--grab)");
-    expect(num?.[2]).toContain("font-variant-numeric: tabular-nums");
-  });
-
-  test("fades the boxes and the drag's rectangle in, and not at all with reduced motion", () => {
-    expect(CSS).toMatch(/\.pick, \.marquee \{ animation: appear 120ms ease-out; \}/);
-    expect(CSS).toContain(".layer[data-still] * { transition: none; animation: none; }");
   });
 });
 

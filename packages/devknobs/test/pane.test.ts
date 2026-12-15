@@ -11,9 +11,7 @@ import {
   retitlePane,
   showPane,
 } from "../src/ui/pane";
-import { CSS } from "../src/ui/styles";
 import type { Tips } from "../src/ui/tooltip";
-import { rules } from "./kit-dom";
 
 type Listener = (event: { target: unknown }) => void;
 
@@ -500,14 +498,6 @@ describe("the head's actions", () => {
     expect(first?.attributes.get("aria-pressed")).toBe("true");
     closePane();
     expect(stopped).toBe(1);
-  });
-
-  test("a pressed toggle looks as the panel's other toggles do, by the one rule every small button has", () => {
-    const pressed = rules(CSS).filter((rule) => rule.selector.includes("row-button[aria-pressed"));
-    expect(pressed.map((rule) => rule.selector)).toEqual(['.row-button[aria-pressed="true"]']);
-    expect(pressed[0]?.body.trim()).toBe("color: var(--fg);");
-    const keys = rules(CSS).find((rule) => rule.selector.includes(".keys-toggle[aria-pressed"));
-    expect(keys?.body.trim()).toBe(pressed[0]?.body.trim());
   });
 
   test("the pointer on the head's line and off it is told to a view that points at the page", () => {

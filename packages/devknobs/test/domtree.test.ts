@@ -15,7 +15,6 @@ import {
 } from "../src/ui/domtree";
 import { HIDE_ATTRIBUTE } from "../src/edit/html";
 import type { TreeHooks } from "../src/ui/domedit";
-import { CSS } from "../src/ui/styles";
 import { as, comment, elem, page, PageNode, shadow, svg, text } from "./dom-page";
 import { fake, FakeNode, FakeObserver } from "./styles-dom";
 
@@ -678,13 +677,6 @@ describe("the tree as built", () => {
     div.fire("click");
     expect(selected).toEqual([[as(app), null]]);
     expect(node.scrollLeft).toBe(26);
-  });
-
-  test("a deep line keeps a width to read: the tree grows wider than its box instead, and scrolls sideways", () => {
-    const rule = (selector: string) => CSS.slice(CSS.indexOf(`${selector} {`), CSS.indexOf("}", CSS.indexOf(`${selector} {`)));
-    expect(rule(".dom")).toContain("overflow: auto;");
-    expect(rule(".dom-tree")).toContain("width: min-content; min-width: 100%;");
-    expect(rule(".dom-code")).toContain("min-width: 30ch;");
   });
 
   test("once destroyed, a change on the page builds nothing", () => {

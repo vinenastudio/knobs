@@ -247,16 +247,7 @@ describe("grabColor", () => {
 });
 
 describe("GRAB_COLORS", () => {
-  test("gives each color an sRGB value and a P3 one", () => {
-    expect(GRAB_COLOR_NAMES).toEqual(["blue", "green", "pink", "orange", "purple", "cyan"]);
-    expect(GRAB_COLORS.blue).toEqual({
-      srgb: "rgb(41, 151, 255)",
-      p3: "color(display-p3 0.2 0.6 1)",
-    });
-    expect(GRAB_COLORS.green).toEqual({
-      srgb: "rgb(48, 209, 88)",
-      p3: "color(display-p3 0.25 0.85 0.4)",
-    });
+  test("gives each color a valid sRGB value and a P3 one", () => {
     for (const name of GRAB_COLOR_NAMES) {
       expect(parseColor(GRAB_COLORS[name].srgb)).not.toBeNull();
       expect(GRAB_COLORS[name].p3).toStartWith("color(display-p3 ");

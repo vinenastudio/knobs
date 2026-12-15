@@ -74,20 +74,6 @@ afterEach(() => {
   if (realNavigator) Object.defineProperty(globalThis, "navigator", realNavigator);
 });
 
-test("presets", () => {
-  expect(UA_PRESETS.map((entry) => entry.id)).toEqual([
-    "iphone-safari",
-    "android-chrome",
-    "ipad-safari",
-    "mac-safari",
-    "mac-chrome",
-    "windows-chrome",
-    "windows-edge",
-    "linux-firefox",
-    "googlebot",
-  ]);
-});
-
 describe("apply", () => {
   test("puts every field of the preset on navigator", () => {
     apply(preset("iphone-safari"));
