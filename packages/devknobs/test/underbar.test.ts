@@ -227,6 +227,9 @@ describe("the page's fonts in the copy", () => {
     for (const quote of [String.raw`\"`, String.raw`\22 `]) {
       expect(wholeFonts(face(`url("../q${quote}1.woff2")`), BASE)).toContain('url("https://a.test/css/q%221.woff2")');
     }
+    expect(wholeFonts(face(String.raw`url("../a.woff2?v=\\1")`), BASE)).toContain(
+      String.raw`url("https://a.test/css/a.woff2?v=\\1")`,
+    );
     const named = face('url("DATA:font/woff2,x")', String.raw`url(\"x\")`);
     expect(wholeFonts(named, BASE)).toBe(named.cssText);
     // Firefox writes a name with an escaped quote with no quotes around it.
@@ -239,8 +242,10 @@ describe("the page's fonts in the copy", () => {
     const font = face('url("../a.woff2")');
     const whole = font.cssText.replace("../a.woff2", "https://a.test/css/a.woff2");
     // A custom property and a condition may hold the very words of the font's rule.
-    const box = rule(`.box { --tag: "@font-face {"; clip-path: url("#clip"); --doc: ${font.cssText}; }`);
-    expect(wholeFonts(box, BASE)).toBe(box.cssText);
+    const words = `.box { --tag: "@font-face {"; clip-path: url("#clip"); --doc: ${font.cssText}; }`;
+    // A style rule holds rules too, as a browser has it, but never a font.
+    const box = { cssText: words, cssRules: [font], selectorText: ".box" } as unknown as CSSRule;
+    expect(wholeFonts(box, BASE)).toBe(words);
     const layer = (inside: string) => `@layer a {\n  ${box.cssText}\n  ${inside}\n  ${box.cssText}\n  ${inside}\n}`;
     const supports = (inside: string) => `@supports (--doc: ${font.cssText}) {\n  ${inside}\n}`;
     const group = rule(supports(layer(font.cssText)), [rule(layer(font.cssText), [box, font, box, font])]);
