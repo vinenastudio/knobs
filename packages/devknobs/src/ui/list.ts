@@ -19,12 +19,12 @@ import {
 /**
  * Which rows the panel lists, and what they say. A row is listed while a knob
  * of it is off its default, and once set or added from the panel it stays
- * listed, back at its default too, until a hold on its reset or reset all takes it off. A fresh panel,
+ * listed, back at its default too, until it is removed or reset all takes it off. A fresh panel,
  * and reset all, lists the default rows.
  *
  * An action's row goes by the same rules, with nothing here that tells the
  * two apart: it is listed while its mode is on, as a knob set from outside
- * the panel is, and once run from the panel it stays listed until its reset is held.
+ * the panel is, and once run from the panel it stays listed until it is removed.
  * So a key alone lists a mode only while it is on, and pins nothing.
  */
 
@@ -138,7 +138,7 @@ export function resetRowPatch(state: KnobsState, row: Row): KnobsStatePatch {
 }
 
 /**
- * The patch a hold on a row's reset sends: its knobs back as a click puts them,
+ * The patch that removes a row: its knobs back as its reset puts them,
  * and the row off the list.
  */
 export function removePatch(state: KnobsState, row: Row): KnobsStatePatch {

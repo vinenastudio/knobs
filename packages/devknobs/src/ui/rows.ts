@@ -15,7 +15,6 @@ import { button, center, el, firstControl, reveal, rowBox, rowButton } from "./d
 import { createEditors, set, type Update } from "./editors";
 import { icon, rowIcon } from "./icons";
 import type { Keys } from "./keys";
-import { type Held, holdButton } from "./hold";
 import {
   arrange,
   isListed,
@@ -51,19 +50,18 @@ export interface RowLine {
 /**
  * Build a row's line from its catalog entry: the grip in its column,
  * its icon and name, what it says, then its reset. An action's ends with its key
- * as the footer shows a key. A click on the reset puts the row back, and a hold
- * takes it off the list too.
+ * as the footer shows a key. A click on the reset puts the row back.
  */
 export function rowLine(row: Row): RowLine {
   const grip = button("grip", "");
   grip.append(icon("grip-vertical"));
   grip.setAttribute("aria-label", `move ${row.label}`);
-  grip.title = "drag, or press up or down, to reorder";
+  grip.title = "drag, or press up or down, to reorder; delete removes";
   const main = button("main", "");
   const value = el("span", "row-value");
   const key = row.action?.binding ? el("kbd", "hint-key row-key") : null;
-  const clear = rowButton("clear", icon("undo-2"), `reset ${row.label} (hold to remove)`);
-  clear.title = "reset (hold to remove)";
+  const clear = rowButton("clear", icon("undo-2"), `reset ${row.label}`);
+  clear.title = "reset";
   const { box } = rowBox({
     main,
     grip,
@@ -158,8 +156,6 @@ export function createRows(context: RowsContext): Rows {
     field?.focus({ preventScroll: true });
   }
 
-  const holds: Held[] = [];
-
   const views: RowView[] = ROWS.map((row) => {
     const line = rowLine(row);
     const { box, grip, main, clear } = line;
@@ -184,16 +180,13 @@ export function createRows(context: RowsContext): Rows {
       if (action) runAction(action);
       else openEditor(openRow === row.id ? null : row.id);
     });
-    // A click puts the row back and keeps it listed; a hold takes it off too.
-    holds.push(
-      holdButton(clear, {
-        press: () => {
-          if (action) stopAction(action);
-          engine.setState(resetRowPatch(engine.getState(), row));
-        },
-        hold: () => removeRow(row),
-      }),
-    );
+    // Puts the row back and keeps it listed. It hides then, so its focus goes to the row.
+    clear.addEventListener("click", () => {
+      const focused = root.activeElement === clear;
+      if (action) stopAction(action);
+      engine.setState(resetRowPatch(engine.getState(), row));
+      if (focused) main.focus({ preventScroll: true });
+    });
     grip.addEventListener("pointerdown", (event: PointerEvent) => startReorder(event, row.id));
     grip.addEventListener("pointermove", onReorderMove);
     grip.addEventListener("pointerup", (event: PointerEvent) => {
@@ -206,9 +199,14 @@ export function createRows(context: RowsContext): Rows {
       });
     }
     grip.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const removes = event.key === "Delete" || event.key === "Backspace";
+      if (!removes && event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();
+      if (removes) {
+        dropRow(row);
+        return;
+      }
       moveRow(row.id, event.key === "ArrowUp" ? -1 : 1);
     });
     const updates = editors.buildEditor(row, editor);
@@ -220,6 +218,16 @@ export function createRows(context: RowsContext): Rows {
     if (openRow === row.id) openRow = null;
     if (row.action) stopAction(row.action);
     engine.setState(removePatch(engine.getState(), row));
+  }
+
+  /** Remove a row from the keys: the focus goes to the grip of the row that takes its place. */
+  function dropRow(row: Row): void {
+    const at = listedOrder(engine.getState()).indexOf(row.id);
+    removeRow(row);
+    said.textContent = `${row.label} removed`;
+    const order = listedOrder(engine.getState());
+    const next = order[Math.min(at, order.length - 1)];
+    if (next) viewOf(next)?.grip.focus({ preventScroll: true });
   }
 
   /**
@@ -343,7 +351,6 @@ export function createRows(context: RowsContext): Rows {
     if (!box || !line) return;
     box.classList.add("lifted");
     const ghost = el("div", "row ghost");
-    ghost.classList.toggle("changed", box.classList.contains("changed"));
     ghost.setAttribute("aria-hidden", "true");
     ghost.inert = true;
     ghost.append(line.cloneNode(true));
@@ -532,10 +539,9 @@ export function createRows(context: RowsContext): Rows {
         }
         view.value.textContent = rowText(view.row, state, live);
         // A toggle that is on says so as a mode does, though it keeps no row listed.
-        const changed = mode ? mode === "on" : isActive(view.row, state);
-        view.value.classList.toggle("idle", !changed);
-        view.box.classList.toggle("changed", changed);
-        view.clear.hidden = !listed;
+        view.value.classList.toggle("idle", mode ? mode !== "on" : !isActive(view.row, state));
+        // A row with nothing to put back has no reset, and its value ends where the panel's x does.
+        view.clear.hidden = !isActive(view.row, state);
         view.grip.hidden = !listed;
         if (expanded) for (const update of view.updates) update(state);
       }
@@ -561,7 +567,6 @@ export function createRows(context: RowsContext): Rows {
     endReorder,
     destroy(): void {
       cancelAnimationFrame(following);
-      for (const held of holds) held.cancel();
       reorder?.ghost?.remove();
       editors.destroy();
     },

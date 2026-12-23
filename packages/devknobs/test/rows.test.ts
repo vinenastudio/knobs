@@ -7,7 +7,6 @@ import { PREFER_HINT } from "../src/host";
 import { BINDINGS, type LiveKeys } from "../src/ui/bindings";
 import { ROWS, type Row, type RowId } from "../src/ui/catalog";
 import { rowBox } from "../src/ui/dom";
-import { HOLD } from "../src/ui/hold";
 import { defaultKeys } from "../src/ui/keys";
 import { isListed } from "../src/ui/list";
 import type { LivePrefs } from "../src/ui/prefs";
@@ -154,7 +153,7 @@ describe("the row builder", () => {
   });
 });
 
-describe("an action row's x in the rows", () => {
+describe("an action row in the rows", () => {
   const tips: Tips = {
     show: () => {},
     hide: () => false,
@@ -216,7 +215,7 @@ describe("an action row's x in the rows", () => {
     jest.useRealTimers();
   });
 
-  /** The x of grab's row. */
+  /** The reset of grab's row. */
   function clear(): FakeNode {
     const view = rows.viewOf("grab");
     if (!view) throw new Error("no row grab");
@@ -229,11 +228,10 @@ describe("an action row's x in the rows", () => {
     expect(isListed(row("grab"), state)).toBe(true);
   });
 
-  test("a hold turns its mode off and takes the row off, open or not", () => {
+  test("delete on its grip turns its mode off and takes the row off, open or not", () => {
     rows.openEditor("grab");
     expect(rows.openRow()).toBe("grab");
-    clear().fire("pointerdown", { button: 0, pointerId: 1 } as object);
-    jest.advanceTimersByTime(HOLD);
+    fake(rows.viewOf("grab")?.grip).fire("keydown", { key: "Delete" } as object);
     expect(on).toBe(false);
     expect(isListed(row("grab"), state)).toBe(false);
     expect(rows.openRow()).toBeNull();
