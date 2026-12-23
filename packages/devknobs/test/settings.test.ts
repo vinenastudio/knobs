@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { Keeper } from "../src/edit/keep";
-import { creditRow, feedbackUrl, githubRow, KEEP_HINT, KEEP_LABEL, keepRow, vinenaUrl } from "../src/ui/settings";
+import { feedbackUrl, githubRow, KEEP_HINT, KEEP_LABEL, keepRow } from "../src/ui/settings";
 import { fake, FakeNode } from "./styles-dom";
 
 describe("the keep edits row", () => {
@@ -100,17 +100,10 @@ describe("the links after send feedback", () => {
     Reflect.deleteProperty(globalThis, "location");
   });
 
-  test("the studio's address is the site's own, with the copy the link is in", () => {
-    expect(vinenaUrl(false)).toBe("https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=panel");
-    expect(vinenaUrl(true)).toBe("https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=extension");
-  });
-
   test("each opens a fixed address in a new tab with no way back, whatever page the panel is on", () => {
     Object.defineProperty(globalThis, "location", { configurable: true, value: { href: "https://example.com/secret?token=x" } });
     for (const [node, href] of [
       [githubRow(), "https://github.com/vinenastudio/knobs"],
-      [creditRow(false), "https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=panel"],
-      [creditRow(true), "https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=extension"],
     ] as const) {
       const link = fake(node).tag === "a" ? fake(node) : fake(node).all().find((one) => one.tag === "a");
       expect(link?.getAttribute("href")).toBe(href);

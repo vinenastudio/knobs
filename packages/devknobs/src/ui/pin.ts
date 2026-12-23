@@ -5,8 +5,8 @@ import type { Action } from "./catalog";
 
 /**
  * Pinning the panel to its side, as devtools dock: the control in the footer
- * and the action in the search both come here, with the words of the two
- * controls a pinned panel shows beside it.
+ * and the action in the search both come here, with the words of the
+ * control a pinned panel shows beside it.
  */
 
 /** The patch that pins a floating panel and lets a pinned one float. Nothing else of it changes. */
@@ -39,12 +39,6 @@ export function pinTip(docked: boolean, view: number): string {
 
 /** What the control that takes a pinned panel to the other side says. */
 export const SIDE_WORD = "move to the other side";
-
-/** What the control that closes a pinned panel says, and its tooltip, which names the key too. */
-export const COLLAPSE_WORD = "close the panel";
-export function collapseTip(key: string): string {
-  return `${COLLAPSE_WORD} · ${key}`;
-}
 
 /** What the search calls an action now: the pin's says what it would do. */
 export function actionLabel(action: Action, docked: boolean): string {

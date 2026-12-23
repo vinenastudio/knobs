@@ -2,11 +2,11 @@ import type { EdgeValue, PanelValue, SideValue } from "../types";
 
 /**
  * Where the handle and the panel sit against the window's edges, and how a
- * drag on the handle lands: the snapping, the fling and the glide, as numbers
+ * drag lands: the snapping, the fling and the glide, as numbers
  * with no page to read.
  */
 
-/** Pointer travel that turns a click on the handle into a drag. */
+/** Pointer travel that turns a press on the handle or the bar into a drag. */
 export const DRAG_SLOP = 4;
 
 /** How far back the pointer's speed is read from when a drag ends, in ms. */
@@ -42,15 +42,6 @@ export const PANEL_GAP = 8;
  * corner radius, so the handle never sits on the curve of a corner.
  */
 export const SNAP = 24;
-
-/**
- * What a drag on the handle moves: a plain one the panel and the handle as
- * one, a shift one the handle alone along the panel's edge. A closed panel
- * has only the handle to move.
- */
-export function dragTarget(shift: boolean, open: boolean): "panel" | "handle" {
-  return open && !shift ? "panel" : "handle";
-}
 
 /** Where the handle and the panel sit, and the edges they sit flush with. */
 export type Place = Pick<PanelValue, "y" | "top" | "edge" | "tab">;
@@ -138,25 +129,14 @@ export function settle(place: Place, room: Room, anchor: Anchor = "edge"): Place
 }
 
 /**
- * The corner of a panel whose top is at `top` that a handle at `y` covers, if
- * any. A closed panel stays where it last showed while its handle may move
- * on, so this is what tells the two apart while the slide back still shows it.
- */
-export function cornerAt(y: number, top: number, room: Room): EdgeValue {
-  return edgeOf(y, top, top + room.panel - room.handle, "none");
-}
-
-/**
  * Where a drag lands, from where it started and where the pointer would put
- * what it moves with no edge pulling: the panel's top for a plain drag, the
- * handle's top for a shift drag or a closed panel's. A plain drag carries the
- * handle along, a shift drag slides it along the panel, and a closed panel's
- * handle snaps to the window's edges and carries the hidden panel along as
+ * what it moves with no edge pulling: the top of an open panel, or of a
+ * closed one's handle. An open panel carries the handle's place along, and a
+ * closed one's handle snaps to the window's edges and carries the hidden panel along as
  * far as the window lets it, so the panel opens where the handle left it.
  */
 export function dragTo(
   target: "panel" | "handle",
-  open: boolean,
   to: number,
   from: Place,
   room: Room,
@@ -166,7 +146,6 @@ export function dragTo(
     const top = snap(to, PANEL_GAP, room.view - PANEL_GAP - room.panel);
     return settle({ y: top + offset, top, edge: "none", tab: "none" }, room);
   }
-  if (open) return settle({ ...from, y: to, tab: "none" }, room);
   const y = snap(to, PANEL_GAP, room.view - PANEL_GAP - room.handle);
   return settle({ y, top: y - offset, edge: "none", tab: "none" }, room);
 }

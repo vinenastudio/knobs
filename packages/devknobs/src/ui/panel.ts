@@ -18,15 +18,15 @@ import type { GrabControl } from "../grab/control";
 import type { InspectControl } from "../grab/inspect";
 import type { PreferValue } from "../host";
 import type { KnobsState } from "../types";
-import { runAction, stopAction } from "./actions";
+import { stopAction } from "./actions";
 import { type Action, availableActions, type Live } from "./catalog";
 import { readColumn, wrapSliding } from "./column";
 import { BINDINGS, createKeys, keysListed, type LiveKeys } from "./bindings";
 import { createDockSlide } from "./dockslide";
 import { button, el, lay } from "./dom";
 import { createDrag } from "./drag";
-import { type Command, createFooter, overflowBadge } from "./footer";
-import { icon } from "./icons";
+import { createFooter, overflowBadge } from "./footer";
+import { icon, knobsMark } from "./icons";
 import { createInspector, STYLES_VIEW } from "./inspector";
 import {
   comboLabel,
@@ -38,10 +38,9 @@ import {
   typeAhead,
   zoomAction,
 } from "./keys";
-import { isReset } from "./list";
 import { createPalette } from "./palette";
 import { createPane } from "./pane";
-import { collapseTip, pinTip, SIDE_WORD, togglePin } from "./pin";
+import { pinTip, SIDE_WORD, togglePin } from "./pin";
 import { createPrefs } from "./prefs";
 import { createRequests, type Requests } from "./requests";
 import { createRows } from "./rows";
@@ -112,9 +111,10 @@ export const HOST_STYLE =
  *
  * The pin in the footer docks the panel to its side as a column the window's
  * height, as wide as the panel is, and the engine puts the page in a frame
- * beside it. Open, the column has no handle: its edge changes its width as a
- * floating panel's does, and two controls by the pin take it to the other
- * side and close it. Closing, the column slides all the way off first and
+ * beside it. An open panel shows no handle: the bar on top has the button that
+ * closes it, and drags a floating one. A pinned column's edge changes its width
+ * as a floating panel's does, and a control by the pin takes it to the other
+ * side. Closing, the column slides all the way off first and
  * the handle comes in after it, so nothing but the column ever stands
  * between the page and the window's edge.
  *
@@ -143,6 +143,9 @@ export function resetPage(log: EditLog = edits, reset: () => void = engine.reset
   clearForced();
   reset();
 }
+
+/** What the button that closes the panel says. */
+const CLOSE_WORD = "close the panel";
 
 export function createPanel(options: PanelOptions = {}): Panel {
   const keys = options.keys ?? createKeys();
@@ -192,9 +195,18 @@ export function createPanel(options: PanelOptions = {}): Panel {
   });
 
   const wrap = el("div", "wrap");
-  const handle = button("handle", "knobs");
-  handle.title = "drag to move · shift-drag moves the handle";
+  const handle = button("handle", "");
+  handle.append(knobsMark(16), "knobs");
+  handle.title = "drag to move";
   const panel = el("div", "panel");
+  // Over every view: what this is, and the way to close it. It drags a floating panel.
+  const bar = el("div", "bar");
+  const title = el("span", "bar-title");
+  title.append(knobsMark(16), "knobs");
+  const close = button("close", "");
+  close.append(icon("x"));
+  close.setAttribute("aria-label", CLOSE_WORD);
+  bar.append(title, close);
 
   // A label, so a click anywhere around the field lands in it. The search
   // and its results start at the panel's inset, as the rows do.
@@ -221,6 +233,11 @@ export function createPanel(options: PanelOptions = {}): Panel {
   const add = button("add", "");
   add.append(icon("plus"), "add knob");
 
+  // Lies over the add knob button, or the search, while a row is dragged.
+  const trash = el("div", "trash");
+  trash.append(icon("trash-2"), "remove");
+  trash.setAttribute("aria-hidden", "true");
+
   const body = el("div", "body");
   const empty = el("div", "empty", "nothing emulated");
   const rows = el("div", "rows");
@@ -236,10 +253,10 @@ export function createPanel(options: PanelOptions = {}): Panel {
   // The rows view, which the settings and a feature's view slide in over.
   const home = el("div", "home pane");
   lay(home, "rows");
-  home.append(rows, empty, add, head, results);
+  home.append(rows, empty, trash, add, head, results);
 
-  const footer = createFooter(keys, grab, mac, inspect, options.prefer?.runtime ?? null);
-  const { foot, badge, hints, keysToggle, pin, collapse } = footer;
+  const footer = createFooter();
+  const { foot, badge, keysToggle, pin } = footer;
   // The tooltip the icon-only controls share. Their aria-label already says
   // the same, so assistive tech is not told twice.
   const tip = el("div", "tip");
@@ -254,8 +271,10 @@ export function createPanel(options: PanelOptions = {}): Panel {
   );
   footer.flip.addEventListener("click", flip);
   tips.tooltip(footer.flip, SIDE_WORD);
-  collapse.addEventListener("click", () => toggle(false));
-  tips.tooltip(collapse, () => collapseTip(comboLabel(keys.get().panel, mac)));
+  close.addEventListener("click", () => toggle(false));
+  tips.tooltip(close, () =>
+    [CLOSE_WORD, comboLabel(keys.get().panel, mac)].filter(Boolean).join(" · "),
+  );
 
   const settings = createSettings({
     keys,
@@ -284,6 +303,7 @@ export function createPanel(options: PanelOptions = {}): Panel {
       engine.setNative(on, null);
     },
     prefer: options.prefer ?? null,
+    runtime: options.prefer?.runtime ?? null,
     setPrefer: (value) => options.prefer?.change(value),
     host: options.host === true,
     searching: () => palette.searching(),
@@ -348,13 +368,14 @@ export function createPanel(options: PanelOptions = {}): Panel {
 
   // The strip comes last, so the tab key reaches it after all the panel holds.
   // The tooltip sits in the wrapper it is placed in, as the panel places the strip.
-  panel.append(body, foot, sizer.strip);
+  panel.append(bar, body, foot, sizer.strip);
   wrap.append(handle, panel, tip);
   root.append(wrap);
 
   const knobRows = createRows({
     root,
     rows,
+    trash,
     said,
     tips,
     render,
@@ -380,7 +401,7 @@ export function createPanel(options: PanelOptions = {}): Panel {
       side.drop();
     },
   });
-  const drag = createDrag({ host, wrap, handle, panel, render, toggle });
+  const drag = createDrag({ host, wrap, handle, bar, panel, render, toggle });
   const { layout } = drag;
 
   /** What the copy inside the width knob's frame last counted, null until it says. */
@@ -419,8 +440,6 @@ export function createPanel(options: PanelOptions = {}): Panel {
     knobRows.viewOf("debug")?.value.classList.toggle("hot", hot);
     empty.hidden = anyShown;
     rows.hidden = !anyShown;
-    const resetHint = hints.get("reset");
-    if (resetHint) resetHint.disabled = isReset(state) && edits.list().length === 0;
     badge.textContent = overflowBadge(state.overflow, live.overflow);
     badge.hidden = badge.textContent === "";
     badge.classList.toggle("hot", hot);
@@ -435,11 +454,10 @@ export function createPanel(options: PanelOptions = {}): Panel {
     return prefs.get().handle && engine.getState().panel.handle;
   }
 
-  /** Show the keys in force: on the handle, the footer and the shortcuts. */
+  /** Show the keys in force: on the handle and the shortcuts. */
   function renderKeys(): void {
     const now = keys.get();
     handle.setAttribute("aria-label", `knobs, press ${comboSpoken(now.panel)}`);
-    footer.drawKeys(now);
     settings.drawKeys(now);
     knobRows.drawKeys(now);
   }
@@ -468,6 +486,8 @@ export function createPanel(options: PanelOptions = {}): Panel {
     const was = engine.getState().panel.open;
     const next = open ?? !was;
     let moved = false;
+    /** The handle, where the focus goes back to it once it shows again. */
+    let toHandle = false;
     if (!next) {
       palette.clear();
       settings.setEditing(false);
@@ -478,9 +498,8 @@ export function createPanel(options: PanelOptions = {}): Panel {
         moved = true;
         focused.blur();
         const back = focusBefore;
-        // A hidden handle hides once the panel has slid away, which would drop the focus.
-        const shown = back !== handle || handleShows();
-        if (back instanceof HTMLElement && back !== document.body && back.isConnected && shown) {
+        if (back === handle) toHandle = handleShows();
+        else if (back instanceof HTMLElement && back !== document.body && back.isConnected) {
           back.focus({ preventScroll: true });
         }
       }
@@ -492,6 +511,7 @@ export function createPanel(options: PanelOptions = {}): Panel {
       focusBefore = at;
     }
     engine.setState({ panel: { open: next } });
+    if (toHandle) handle.focus({ preventScroll: true });
     if (!next || was) return moved;
     if (!side.focus()) add.focus({ preventScroll: true });
     return true;
@@ -514,19 +534,6 @@ export function createPanel(options: PanelOptions = {}): Panel {
   function actionOf(id: Action["id"]): Action | undefined {
     return actionsHere.find((action) => action.id === id);
   }
-
-  /** What a control of the footer does. An action run from one has its row listed, as from any of the panel. */
-  function runCommand(command: Command): void {
-    if (command === "panel") toggle(false);
-    else if (command === "search") palette.startBrowsing();
-    else if (command === "reset") resetAll();
-    else {
-      const action = actionOf(command);
-      if (action) runAction(action);
-    }
-  }
-
-  for (const [command, node] of hints) node.addEventListener("click", () => runCommand(command));
 
   function onBlur(): void {
     settings.stopRecording();
@@ -565,7 +572,7 @@ export function createPanel(options: PanelOptions = {}): Panel {
     if (!engine.getState().panel.open) return;
     // A key runs its action alone: the panel's rows stay as they are.
     if (action === "replay") actionOf(action)?.run();
-    else if (action === "reset") runCommand("reset");
+    else if (action === "reset") resetAll();
     else if (action === "search") palette.startBrowsing();
     else toggle(false);
   }

@@ -8,7 +8,6 @@ import {
   recordStep,
   resolveKeys,
 } from "../src/ui/bindings";
-import { keyChips } from "../src/ui/footer";
 import { comboText, defaultKeys, keyAction, type KeyLike, withShift } from "../src/ui/keys";
 
 function press(patch: Partial<KeyLike>): KeyLike {
@@ -73,28 +72,5 @@ describe("the inspect key", () => {
     expect(clash.grab).toBeNull();
     // Inspect's default, set on another binding, leaves inspect with none.
     expect(resolveKeys(defaultKeys(), { requests: "shift+c" }).inspect).toBeNull();
-  });
-});
-
-describe("the inspect chip", () => {
-  test("sits after grab's in the footer where there is an inspect", () => {
-    expect(keyChips(defaultKeys(), true, true, true)).toEqual([
-      { command: "panel", key: "⇧K", word: "panel" },
-      { command: "search", key: "/", word: "search" },
-      { command: "grab", key: "⇧G", word: "grab" },
-      { command: "inspect", key: "⇧C", word: "inspect" },
-      { command: "replay", key: "⇧R", word: "replay animations" },
-      { command: "reset", key: "⇧⌫", word: "reset" },
-    ]);
-    expect(keyChips(defaultKeys(), true, false, true)[3]?.key).toBe("Shift C");
-  });
-
-  test("shows the key the user set, and is left out with no inspect", () => {
-    const keys = resolveKeys(defaultKeys(), { inspect: "alt+i" });
-    expect(keyChips(keys, false, true, true).map((chip) => chip.key)).toContain("⌥I");
-    expect(keyChips(keys, true, true).map((chip) => chip.command)).not.toContain("inspect");
-    // With its default given to another binding it has no key, and its chip shows none.
-    const none = resolveKeys(defaultKeys(), { requests: "shift+c" });
-    expect(keyChips(none, true, true, true)[3]).toEqual({ command: "inspect", key: "", word: "inspect" });
   });
 });

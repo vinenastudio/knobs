@@ -97,6 +97,7 @@ function buildSettings(more: Partial<SettingsContext> = {}): Settings {
     native: null,
     setNative: () => {},
     prefer: null,
+    runtime: null,
     setPrefer: () => {},
     host: false,
     searching: () => false,
@@ -196,6 +197,7 @@ describe("an action row's x in the rows", () => {
     rows = createRows({
       root: { activeElement: null },
       rows: node("div"),
+      trash: node("div"),
       said: node("div"),
       tips,
       render: () => {},
@@ -424,14 +426,5 @@ describe("the settings' keep edits switch", () => {
     toggle?.fire("click");
     expect(on).toBe(true);
     made.destroy();
-  });
-
-  test("the studio's link says whether the panel or the extension sent the visitor", () => {
-    for (const host of [false, true]) {
-      const credit = fake(buildSettings({ host }).view).children.at(-1);
-      expect(credit?.attributes.get("href")).toBe(
-        `https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=${host ? "extension" : "panel"}`,
-      );
-    }
   });
 });

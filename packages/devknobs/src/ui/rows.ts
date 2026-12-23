@@ -33,7 +33,8 @@ import type { Tips } from "./tooltip";
  * The rows: one per row of the catalog, each a line that opens into its
  * editor, folded in place under it. An action's row is the same line, and
  * runs the action where a knob row opens. Listed rows stand in the order the
- * state keeps, and their grips reorder them, by drag or by the arrow keys.
+ * state keeps, and their grips reorder them, by drag or by the arrow keys. A
+ * row dropped on the trash under them comes off the list.
  */
 
 /** A row's line: what every row has, a knob row's and an action's alike. */
@@ -49,8 +50,8 @@ export interface RowLine {
 
 /**
  * Build a row's line from its catalog entry: the grip in its column,
- * its icon and name, what it says, then its x. An action's ends with its key
- * as the footer shows a key. A click on the x puts the row back, and a hold
+ * its icon and name, what it says, then its reset. An action's ends with its key
+ * as the footer shows a key. A click on the reset puts the row back, and a hold
  * takes it off the list too.
  */
 export function rowLine(row: Row): RowLine {
@@ -61,7 +62,7 @@ export function rowLine(row: Row): RowLine {
   const main = button("main", "");
   const value = el("span", "row-value");
   const key = row.action?.binding ? el("kbd", "hint-key row-key") : null;
-  const clear = rowButton("clear", icon("x"), `reset ${row.label} (hold to remove)`);
+  const clear = rowButton("clear", icon("undo-2"), `reset ${row.label} (hold to remove)`);
   clear.title = "reset (hold to remove)";
   const { box } = rowBox({
     main,
@@ -89,6 +90,9 @@ const FOLD = 180;
 /** The space between two rows, in px, as the stylesheet sets it. */
 const ROW_GAP = 1;
 
+/** How far under the trash the pointer still counts as on it, in px. */
+const TRASH_SLACK = 8;
+
 /** How near the rows' top or bottom a dragged row scrolls them, and how far a move, in px. */
 const ROW_EDGE = 16;
 const ROW_SCROLL = 8;
@@ -99,6 +103,8 @@ export interface RowsContext {
   root: Pick<ShadowRoot, "activeElement">;
   /** The box the rows stand in. */
   rows: HTMLElement;
+  /** Where a dragged row is dropped to take it off the list, shown while one is dragged. */
+  trash: HTMLElement;
   /** The live region that says where a row moved to, and why a value was not taken. */
   said: HTMLElement;
   tips: Tips;
@@ -132,7 +138,7 @@ export interface Rows {
 }
 
 export function createRows(context: RowsContext): Rows {
-  const { root, rows, said } = context;
+  const { root, rows, trash, said } = context;
   const editors = createEditors({ root, pickOption, said, tips: context.tips });
 
   /** The row whose editor is open. */
@@ -173,7 +179,7 @@ export function createRows(context: RowsContext): Rows {
       });
     }
     const { action } = row;
-    // An action has nothing to open: its line runs it, and its x turns its mode off.
+    // An action has nothing to open: its line runs it, and its reset turns its mode off.
     main.addEventListener("click", () => {
       if (action) runAction(action);
       else openEditor(openRow === row.id ? null : row.id);
@@ -185,11 +191,7 @@ export function createRows(context: RowsContext): Rows {
           if (action) stopAction(action);
           engine.setState(resetRowPatch(engine.getState(), row));
         },
-        hold: () => {
-          if (openRow === row.id) openRow = null;
-          if (action) stopAction(action);
-          engine.setState(removePatch(engine.getState(), row));
-        },
+        hold: () => removeRow(row),
       }),
     );
     grip.addEventListener("pointerdown", (event: PointerEvent) => startReorder(event, row.id));
@@ -212,6 +214,13 @@ export function createRows(context: RowsContext): Rows {
     const updates = editors.buildEditor(row, editor);
     return { ...line, row, fold, editor, updates };
   });
+
+  /** Put a row back and take it off the list, its mode off. */
+  function removeRow(row: Row): void {
+    if (openRow === row.id) openRow = null;
+    if (row.action) stopAction(row.action);
+    engine.setState(removePatch(engine.getState(), row));
+  }
 
   /**
    * Stand the rows in the order the state lists them, moving nothing that is
@@ -252,6 +261,10 @@ export function createRows(context: RowsContext): Rows {
     /** The row's place in the list, and where it lands if let go now. */
     from: number;
     to: number;
+    /** The row as it shows while it is dragged, out of the rows' box so it can go onto the trash. */
+    ghost: HTMLElement | null;
+    /** The pointer is over the trash, so it comes off the list if let go now. */
+    trashed: boolean;
   }
 
   let reorder: Reorder | null = null;
@@ -287,6 +300,8 @@ export function createRows(context: RowsContext): Rows {
       heights: boxes.map((box) => box.offsetHeight),
       from,
       to: from,
+      ghost: null,
+      trashed: false,
     };
     grip.setPointerCapture(event.pointerId);
   }
@@ -321,6 +336,31 @@ export function createRows(context: RowsContext): Rows {
     });
   }
 
+  /** Lift a picture of the row's line out of the list, which leaves its place empty. */
+  function liftGhost(at: Reorder): void {
+    const box = at.boxes[at.from];
+    const line = box?.querySelector(".line");
+    if (!box || !line) return;
+    box.classList.add("lifted");
+    const ghost = el("div", "row ghost");
+    ghost.classList.toggle("changed", box.classList.contains("changed"));
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.inert = true;
+    ghost.append(line.cloneNode(true));
+    rows.after(ghost);
+    at.ghost = ghost;
+  }
+
+  /** Put the picture under the pointer: from the top of the rows down to the trash, or to the last row past it. */
+  function placeGhost(at: Reorder, reach: boolean): void {
+    if (!at.ghost) return;
+    const first = rows.offsetTop;
+    const from = first + (at.tops[at.from] ?? 0) - at.startScroll;
+    const last = reach ? trash.offsetTop : first + rows.clientHeight - at.ghost.offsetHeight;
+    at.ghost.style.top = `${between(from + at.y - at.startY, first, last)}px`;
+    at.ghost.classList.toggle("trashed", at.trashed);
+  }
+
   function onReorderMove(event: PointerEvent): void {
     const at = reorder;
     if (!at || event.pointerId !== at.pointer) return;
@@ -329,17 +369,23 @@ export function createRows(context: RowsContext): Rows {
     if (!at.started) {
       at.started = true;
       rows.classList.add("reordering");
-      at.boxes[at.from]?.classList.add("lifted");
+      liftGhost(at);
     }
+    const bin = trash.getBoundingClientRect();
+    const reach = at.y <= bin.bottom + TRASH_SLACK && event.clientX >= bin.left && event.clientX <= bin.right;
+    at.trashed = reach && at.y >= bin.top;
+    trash.classList.toggle("over", at.trashed);
     // Near the top or the bottom of the rows, a list taller than its room scrolls.
     const area = rows.getBoundingClientRect();
     if (at.y < area.top + ROW_EDGE) rows.scrollTop -= ROW_SCROLL;
-    else if (at.y > area.bottom - ROW_EDGE) rows.scrollTop += ROW_SCROLL;
+    else if (at.y > area.bottom - ROW_EDGE && !at.trashed) rows.scrollTop += ROW_SCROLL;
     placeReorder();
+    placeGhost(at, reach);
   }
 
   /**
-   * Let a dragged row go: where it was dragged to with `keep`, else back
+   * Let a dragged row go: off the list on the trash, or where it was dragged
+   * to, with `keep`, else back
    * where it was. The rows jump to their places, as they already show there.
    */
   function endReorder(keep: boolean): void {
@@ -348,12 +394,21 @@ export function createRows(context: RowsContext): Rows {
     reorder = null;
     if (at.grip.hasPointerCapture(at.pointer)) at.grip.releasePointerCapture(at.pointer);
     rows.classList.remove("reordering");
+    trash.classList.remove("over");
+    at.ghost?.remove();
     for (const box of at.boxes) {
       box.classList.remove("lifted");
       box.style.transform = "";
     }
-    if (!keep || !at.started || at.to === at.from) return;
+    if (!keep || !at.started) return;
     const id = listedOrder(engine.getState())[at.from];
+    const row = id && at.trashed ? viewOf(id)?.row : undefined;
+    if (row) {
+      removeRow(row);
+      said.textContent = `${row.label} removed`;
+      return;
+    }
+    if (at.to === at.from) return;
     engine.setState(movePatch(engine.getState(), at.from, at.to));
     if (id) announce(id);
   }
@@ -477,7 +532,9 @@ export function createRows(context: RowsContext): Rows {
         }
         view.value.textContent = rowText(view.row, state, live);
         // A toggle that is on says so as a mode does, though it keeps no row listed.
-        view.value.classList.toggle("idle", mode ? mode !== "on" : !isActive(view.row, state));
+        const changed = mode ? mode === "on" : isActive(view.row, state);
+        view.value.classList.toggle("idle", !changed);
+        view.box.classList.toggle("changed", changed);
         view.clear.hidden = !listed;
         view.grip.hidden = !listed;
         if (expanded) for (const update of view.updates) update(state);
@@ -505,6 +562,7 @@ export function createRows(context: RowsContext): Rows {
     destroy(): void {
       cancelAnimationFrame(following);
       for (const held of holds) held.cancel();
+      reorder?.ghost?.remove();
       editors.destroy();
     },
   };

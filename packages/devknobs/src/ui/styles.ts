@@ -100,6 +100,7 @@ export const CSS = `
   /* The columns: what a row keeps clear inside its edges, an icon's width,
      the room between an icon and its word, and how far in a line of words
      starts and ends. */
+  --panel-pad: 4px;
   --col-pad: 4px;
   --col-icon: 14px;
   --col-gap: 8px;
@@ -164,7 +165,7 @@ export const CSS = `
 }
 /* With the handle hidden, a closed panel slides all the way off its edge,
    handle and all, and once there nothing of it paints or takes a pointer. The
-   panel key brings it back, and an open panel shows its handle as ever. */
+   panel key brings it back. */
 .wrap[data-handle="hidden"][data-open="false"] {
   visibility: hidden;
   transform: translateX(100%);
@@ -172,7 +173,7 @@ export const CSS = `
     visibility 0s linear 150ms;
 }
 .wrap[data-handle="hidden"][data-open="false"][data-side="left"] { transform: translateX(-100%); }
-.wrap[data-handle="hidden"][data-open="false"] .handle { pointer-events: none; }
+.wrap[data-handle="hidden"][data-open="false"] .handle { opacity: 0; pointer-events: none; }
 .wrap[data-open="true"] { transform: translateX(0); }
 @media (prefers-reduced-motion: reduce) {
   .wrap, .wrap *, .wrap *::before, .wrap *::after {
@@ -212,8 +213,10 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
      hides the panel's border on that side and the two read as one outline. */
   position: relative;
   z-index: 1;
-  width: 22px;
-  height: 64px;
+  width: 26px;
+  height: 84px;
+  font-size: 13px;
+  gap: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -233,9 +236,18 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
   user-select: none;
   -webkit-user-select: none;
 }
+/* The logo turns with the word under it. */
+.handle > .glyph { transform: rotate(90deg); }
 .handle:hover { color: var(--fg); }
 .handle:focus-visible { outline-offset: 2px; }
-.wrap[data-drag="panel"] .handle { cursor: grabbing; }
+/* An open panel shows no handle. It fades as the panel slides, out and back,
+   and takes no pointer and no focus while the panel is out. */
+.wrap[data-open="true"] .handle {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 150ms ease-out, visibility 0s linear 150ms;
+}
 .wrap[data-drag="handle"] .handle { cursor: ns-resize; }
 .wrap[data-side="left"] .handle {
   margin-right: 0;
@@ -251,11 +263,12 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
 .wrap[data-open="false"] .handle {
   transition: border-top-right-radius var(--glide) ease-out,
     border-bottom-right-radius var(--glide) ease-out, border-right-color var(--glide) ease-out,
-    border-right-width 0s linear var(--glide), padding-left 0s linear var(--glide);
+    border-right-width 0s linear var(--glide), padding-left 0s linear var(--glide),
+    opacity 150ms ease-out, color 150ms ease-out;
 }
 .wrap[data-open="false"][data-side="left"] .handle {
   transition-property: border-top-left-radius, border-bottom-left-radius, border-left-color,
-    border-left-width, padding-right;
+    border-left-width, padding-right, opacity, color;
 }
 .wrap[data-float="true"][data-open="false"] .handle {
   --edge: 8px;
@@ -281,7 +294,9 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
      no taller than a list is worth. What is past it scrolls inside. */
   max-height: min(672px, calc(100vh - 16px));
   max-height: min(672px, calc(100dvh - 16px));
-  padding: 4px;
+  /* What draws a line across the panel goes out over this, so every
+     separator runs from edge to edge. */
+  padding: var(--panel-pad);
   background: var(--bg);
   border: 1px solid var(--line);
   border-right: 0 solid var(--edge-line);
@@ -305,13 +320,6 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
   visibility: visible;
   transition-delay: 0s, 0s, 0s, 0s, var(--glide), var(--glide), 0s;
 }
-/* The handle covers one of these corners, so square that one off. It goes by
-   the tab alone, not by data-open: the open flag flips the moment a close
-   starts, while the panel shows until the slide is over. A panel the handle
-   meets in the middle keeps both radii. The left side's own radii come after
-   the right side's corners here, so those never square its edge side. */
-.wrap[data-tab="top"] .panel { border-top-left-radius: 0; }
-.wrap[data-tab="bottom"] .panel { border-bottom-left-radius: 0; }
 .wrap[data-side="left"] .panel {
   border-right: 1px solid var(--line);
   border-left: 0 solid var(--edge-line);
@@ -319,8 +327,6 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
   transition-property: visibility, border-top-left-radius, border-bottom-left-radius,
     border-left-color, border-left-width, padding-left, width;
 }
-.wrap[data-side="left"][data-tab="top"] .panel { border-top-right-radius: 0; }
-.wrap[data-side="left"][data-tab="bottom"] .panel { border-bottom-right-radius: 0; }
 /* Off the edge the border comes at once. A panel that closes there still
    hides only once its slide is over. */
 .wrap[data-float="true"] .panel {
@@ -337,6 +343,42 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
 .wrap[data-float="true"][data-open="false"] .panel {
   transition-delay: 150ms, 0s, 0s, 0s, 0s, 0s, 0s;
 }
+
+/* Over every view: the logo and the name, where the rows' icons and names
+   start, and the button that closes the panel, over the rows' resets. All of
+   it but the button is a grip that drags a floating panel. */
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  margin: calc(var(--panel-pad) * -1) calc(var(--panel-pad) * -1) 4px;
+  padding: 0 calc(var(--view-end) - var(--col-pad) * 2 + var(--panel-pad)) 0
+    calc(var(--col-inset) + var(--panel-pad));
+  border-bottom: 1px solid var(--line);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wrap[data-drag="panel"] .bar { cursor: grabbing; }
+.wrap[data-dock="true"] .bar { cursor: default; }
+/* A press on it is one on the bar. */
+.bar-title { display: flex; align-items: center; gap: var(--col-gap); pointer-events: none; }
+/* 16 wide over the rows' 14, on the same middle, so the names line up. */
+.bar-title > .glyph { margin: 0 -1px; }
+.close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  border-radius: 4px;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.close:hover { color: var(--fg); background: var(--track); }
 
 /* The search opens where the add knob button was, and is as tall as a row. */
 .head {
@@ -413,8 +455,8 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
    time on them. A feature's view sits between the two: it pushes the rows
    out as the settings do, and the settings push it out in turn. data-slide
    names the view the slide left, so a view the settings leave comes back in
-   from the left. It may shrink while it slides, so it is measured at the
-   height the panel leaves it and grows with the body. */
+   from the left. The two may shrink while they slide, so they are measured at
+   the height the panel leaves them and grow with the body. */
 .body[data-slide] {
   clip-path: inset(0 -4px);
   transition: height 500ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -423,7 +465,12 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
   flex: none;
   transition: transform 500ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.body[data-slide] > .keys { position: relative; z-index: 1; background: var(--bg); }
+.body[data-slide] > .keys {
+  position: relative;
+  z-index: 1;
+  flex: 0 1 auto;
+  background: var(--bg);
+}
 .body[data-slide] > .view {
   position: relative;
   z-index: 1;
@@ -534,12 +581,51 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
 /* While a row is dragged the others make way for it, and it rides above them. */
 .rows.reordering .row { transition: transform 150ms ease-out, background-color 120ms ease-out; }
 .rows.reordering .row.lifted {
-  z-index: 2;
-  background: var(--card);
-  box-shadow: var(--lift);
+  opacity: 0;
   transition: none;
 }
+/* The dragged row as it shows: its line, over the rows and the trash. On the
+   trash it takes its red, a little in from its dashed edge. */
+.ghost {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  background: var(--card);
+  box-shadow: var(--lift);
+  pointer-events: none;
+  transition: background-color 120ms ease-out, scale 120ms ease-out;
+}
+.ghost .grip { opacity: 1; }
+.ghost > .line > .grip:not([hidden]) + .main > .glyph { opacity: 0; }
+.ghost.trashed { scale: 0.97 0.8; background: color-mix(in srgb, var(--hot) 28%, var(--bg)); }
+.ghost.trashed > .line { scale: 1 1.25; }
+.ghost.trashed :is(.grip, .row-label, .row-value, .clear, .row-key) { color: var(--hot); }
 .rows.reordering .grip { cursor: grabbing; }
+/* Under the rows while one is dragged: it lies over what is there, a row
+   tall as that is, so nothing moves as it comes and goes. */
+.trash {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--col-gap);
+  height: 26px;
+  margin-bottom: -30px;
+  color: var(--faint);
+  background: var(--bg);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+.rows:not(.reordering) ~ .trash { display: none; }
+.trash.over {
+  color: var(--hot);
+  background: color-mix(in srgb, var(--hot) 16%, var(--bg));
+  border-color: var(--hot);
+}
 .line { display: flex; align-items: center; }
 .main {
   flex: 1;
@@ -586,7 +672,12 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
 .row-button:hover { color: var(--fg); background: var(--track); }
 /* One that is a toggle, while it is on. */
 .row-button[aria-pressed="true"] { color: var(--fg); }
-/* A button with a hold, as a row's x: no menu or selection on a long touch,
+/* A changed row ends with its reset. Any other has no room for one, so its
+   value ends where the panel's x does, and nothing moves under the pointer:
+   the keys still reach the reset, over the value, to hold it. */
+.row:not(.changed) > .line > .clear:not(:focus-visible, .holding) { opacity: 0; pointer-events: none; }
+.row:not(.changed) > .line > .clear { position: absolute; top: 0; right: 0; background: var(--card); }
+/* A button with a hold, as a row's reset: no menu or selection on a long touch,
    and a fill from its leading edge while the hold runs. With reduced motion
    the fill is there at once, and the hold still counts. */
 .hold {
@@ -919,47 +1010,34 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
 
 .foot {
   flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  align-items: center;
   gap: 8px;
-  margin-top: 4px;
-  padding: 6px 6px 2px;
+  margin: 4px calc(var(--panel-pad) * -1) 0;
+  /* The gear stands under the header's x. */
+  padding: 4px calc(var(--view-end) - var(--col-pad) * 2 + var(--panel-pad)) 0
+    calc(var(--col-inset) + var(--panel-pad));
   border-top: 1px solid var(--line);
 }
 .badge { color: var(--faint); }
 .badge.hot { color: var(--hot); }
-/* Says fresh mode is on, as quiet as the key hints under it. */
+/* Says fresh mode is on, quietly. */
 .fresh-note { font-size: 10px; line-height: 1.4; color: var(--faint); }
-/* Which copy runs the panel, as quiet. */
-.runtime { font-size: 10px; line-height: 1.4; color: var(--faint); font-variant-numeric: tabular-nums; }
-/* The key hints, each a button for what its key does. Where they leave no
-   room, the line wraps. */
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  font-size: 10px;
-  line-height: 1.4;
+/* Which copy runs the panel, as quiet, at the end of the settings. */
+.runtime {
+  padding: 8px var(--view-end) 4px var(--view-start);
+  font-size: 10px; line-height: 1.4; color: var(--faint); font-variant-numeric: tabular-nums; }
+.meta { flex: none; display: flex; gap: 4px; margin-left: auto; }
+.foot-button {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
   color: var(--faint);
-}
-/* A key and its word. Only the key is a box. */
-.hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
   border-radius: 4px;
-  transition: color 120ms ease-out;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
 }
-.hint:hover { color: var(--fg); }
-.hint:focus-visible { outline-offset: 2px; }
-.hint:disabled { cursor: default; opacity: 0.5; }
-.hint:disabled:hover { color: inherit; }
-/* The pin and the way into the settings, at the end of the last line, and
-   before them the two controls of a pinned panel. */
-.pin-toggle, .flip-toggle { margin-left: auto; }
-.flip-toggle:not([hidden]) ~ .pin-toggle { margin-left: 0; }
+.foot-button:hover { color: var(--fg); background: var(--track); }
 .keys-toggle[aria-pressed="true"], .pin-toggle[aria-pressed="true"] { color: var(--fg); }
 /* The tooltip of an icon-only control, set over it by the panel. */
 .tip {
@@ -1005,7 +1083,21 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
    button that records a new one, an x before it that puts it back. A key it
    cannot take shakes the key and turns it red for a moment; reduced motion
    keeps only the red. */
-.keys { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+/* They scroll in the room the panel has for them, under their head. */
+.keys {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.keys > .view-head { position: sticky; top: 0; z-index: 1; background: var(--bg); }
 /* A title over a run of rows, over where their content starts. */
 .rows-label { padding: 8px var(--view-end) 2px var(--view-start); font-size: 10.5px; color: var(--faint); }
 /* A line under a setting's row, where its words start, past its icon. */
@@ -1014,23 +1106,6 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
 .row-key { flex: none; align-self: center; font-size: 10px; line-height: 1.4; color: var(--faint); }
 .feedback { color: inherit; text-decoration: none; cursor: pointer; }
 .feedback:focus-visible { outline: 1px solid var(--faint); outline-offset: -1px; }
-/* The studio's credit under the settings' rows: its words and its wordmark, as quiet as the footer's text. */
-.credit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4em;
-  padding: 8px var(--view-end) 4px var(--view-start);
-  font-size: 10px;
-  line-height: 1.4;
-  color: var(--faint);
-  text-decoration: none;
-  white-space: nowrap;
-  border-radius: 8px;
-}
-.credit:hover { color: var(--fg); }
-.credit:focus-visible { color: var(--fg); outline: 1px solid var(--faint); outline-offset: -1px; }
-.credit .wordmark { flex: none; width: auto; height: 0.85em; }
 .row-control { flex: none; align-self: center; margin-left: auto; }
 /* A row's small button inside its main, before what the main ends with,
    takes no height of its own, so the row is as tall as any. */
@@ -1105,6 +1180,8 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  margin: 0 calc(var(--panel-pad) * -1);
+  padding: 0 var(--panel-pad);
   container: view / inline-size;
   overflow-x: hidden;
   overflow-y: auto;
@@ -1458,6 +1535,8 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
   height: 40vh;
   min-height: 96px;
   max-height: 85vh;
+  margin: 0 calc(var(--panel-pad) * -1);
+  padding: 0 var(--panel-pad);
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1484,8 +1563,8 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
 .dom-split::after {
   content: "";
   position: absolute;
-  left: 0;
-  right: 0;
+  left: calc(var(--panel-pad) * -1);
+  right: calc(var(--panel-pad) * -1);
   top: 3px;
   height: 1px;
   background: var(--line);
@@ -1585,7 +1664,8 @@ input[type="checkbox"]:focus-visible { outline: 1px solid var(--faint); outline-
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 4px var(--view-end) 4px var(--view-start);
+  margin: 0 calc(var(--panel-pad) * -1);
+  padding: 4px calc(var(--view-end) + var(--panel-pad)) 4px calc(var(--view-start) + var(--panel-pad));
   background: var(--bg);
   border-top: 1px solid var(--line);
 }
@@ -1838,7 +1918,8 @@ s.css-decl, s.css-decl .css-var, s.css-decl .css-name { color: var(--faint); tex
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
-  padding: 8px var(--view-end) 8px var(--view-start);
+  margin: 0 calc(var(--panel-pad) * -1);
+  padding: 8px calc(var(--view-end) + var(--panel-pad)) 8px calc(var(--view-start) + var(--panel-pad));
   background: var(--bg);
   border-top: 1px solid var(--line);
 }
@@ -2110,15 +2191,6 @@ s.css-decl, s.css-decl .css-var, s.css-decl .css-name { color: var(--faint); tex
 .wrap[data-dock="true"] .keys { flex: 1 1 auto; }
 .wrap[data-dock="true"] .body[data-slide] { transition: none; }
 .wrap[data-dock="true"] .view { height: auto; }
-.wrap[data-dock="true"] .keys {
-  min-height: 0;
-  align-content: start;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
-}
 .wrap[data-dock="true"]:is([data-mode="results"], [data-mode="browse"]) .rows {
   max-height: 40vh;
   max-height: 40dvh;
@@ -2144,8 +2216,7 @@ s.css-decl, s.css-decl .css-var, s.css-decl .css-name { color: var(--faint); tex
    the window. One that opens shows from the start, to take the focus. */
 .wrap[data-dock="true"][data-open="false"][data-column="away"] .panel { visibility: hidden; }
 /* Open, the pinned panel shows no handle: its edge on the page's side is the
-   strip that changes its width, and the controls by the pin close it and
-   take it across. Closed, the handle sits at the window's edge, over the
+   strip that changes its width, and the control by the pin takes it across. Closed, the handle sits at the window's edge, over the
    page and out of the column's flow, so it takes no room from either. It
    comes in from the edge once the column is away, and goes off it under the
    column that comes out, and takes no pointer on its way. */

@@ -46,7 +46,7 @@ export interface Inspector {
   /** The name of the element the view holds, as devtools names one, or null with none. */
   picked(): string | null;
   /**
-   * End the picking and let go of the element, as inspect's row's `×` and
+   * End the picking and let go of the element, as inspect's row's reset and
    * reset all do: a row that says an element is listed, and this is its way off.
    */
   forget(): void;

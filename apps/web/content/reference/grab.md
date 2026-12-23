@@ -210,8 +210,8 @@ element: a crumb, the box's diagram, or the name in the view's head box that
 element on the page, and the box goes when the pointer leaves. an element
 that left the page is said so, in a line you press to pick another. with no
 element the view has no bar, and its one line starts the picking. the
-search finds inspect as `inspect`, `styles` or `css`, the footer has its
-key, and the shortcuts in the settings set another. grab and inspect are
+search finds inspect as `inspect`, `styles` or `css`, and the
+shortcuts in the settings show its key and set another. grab and inspect are
 never on together: starting one ends the other. while grab is on `c` is
 grab's copy.
 
@@ -490,7 +490,7 @@ to after, a hide, a delete and a move, with the place it went as selectors
 (``move it: at the end of <ul class="menu"> -> before <li class="a"> in <ul class="menu"> (into `ul.menu`, before `li.a`)``). with html edits it ends by asking the agent
 to change the component or template that renders the element, not the DOM,
 as the framework's next render may undo an edit of the DOM. `copy diff` copies the diff lines alone, and `undo all` takes
-every edit back. reset in the footer undoes the edits with the knobs, and so
+every edit back. reset all (`⇧⌫`) undoes the edits with the knobs, and so
 does `unmount()`; `knobs.reset()` leaves them. an edit whose page goes, as
 a frame's reloads, stays in the list as text, and undo then only takes it
 out. `window.knobs.edits()` gives the edits in force as json, and
@@ -588,7 +588,7 @@ chips over the rules, `:hover`, `:focus`, `:focus-visible`, `:active` and
 pointer were on it, it had the focus or it were pressed, and the styles show
 the rules of that state as applying, and those with `:not()` of it as not.
 several can be on at once. forcing is no edit: it is not in the changes, and
-it ends when another element is shown, the view closes, reset in the footer
+it ends when another element is shown, the view closes, reset all (`⇧⌫`)
 is pressed or knobs unmounts. `:hover` and `:active` reach the element's
 ancestors too, and a focus makes them match `:focus-within`, as with the
 real state.

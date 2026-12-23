@@ -29,7 +29,7 @@ export function runAction(action: Action, store: Store = engine): void {
 
 /**
  * Turn a mode off where it is on, and put back what the action emulates, as
- * its row's `×` and reset all do.
+ * its row's reset and reset all do.
  */
 export function stopAction(action: Action): void {
   if (action.state?.() === "on") action.off?.();

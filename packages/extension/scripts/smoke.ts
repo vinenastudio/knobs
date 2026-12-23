@@ -2093,7 +2093,7 @@ async function pageOwnCopy() {
   await tab.close();
 }
 
-/** What the panel's footer names as the copy that runs it, and whether its settings offer the choice. */
+/** What the panel's settings name as the copy that runs it, and whether its settings offer the choice. */
 const runtimeOf = (tab: Page) =>
   tab.evaluate(() =>
     [...document.querySelectorAll('[data-devknobs="panel"]')].map((host) => ({

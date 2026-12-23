@@ -248,7 +248,7 @@ export function createPalette(context: PaletteContext): Palette {
     if (option.opens) rows.focusCustom(knob);
   }
 
-  /** A knob picked by name adds its row as it is, listed until its `×` takes it off. */
+  /** A knob picked by name adds its row as it is, listed until it is removed. */
   function openKnob(knob: Knob): void {
     const id = rowOf(knob.id).id;
     leaveSearch();
