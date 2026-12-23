@@ -72,7 +72,7 @@ SOFTWARE.
 
 ## lucide
 
-https://github.com/lucide-icons/lucide. `src/ui/icons.ts` copies the shapes of a few of its icons from lucide-static 1.52.0: contrast, blend, eye, type, wind, languages, map-pin, clock, wifi, smartphone, ruler, bug, square-dashed-mouse-pointer, settings, panel-left, panel-right, panel-right-close, panel-right-open, pin, pin-off, eraser, rotate-ccw, arrow-up-down, ban, copy, refresh-cw, database, trash-2, check, chevron-left, chevrons-left-right, plus, x, grip-vertical, image, film, file, table-2, cookie, hard-drive and bookmark. of these, check, chevron-left, clock, copy, plus, smartphone, type and x come from Feather, under the MIT license after the ISC one, which the lucide license lists them for.
+https://github.com/lucide-icons/lucide. `src/ui/icons.ts` copies the shapes of a few of its icons from lucide-static 1.52.0: contrast, blend, eye, type, wind, languages, map-pin, clock, wifi, smartphone, ruler, bug, square-dashed-mouse-pointer, settings, panel-left, panel-right, undo-2, panel-right-open, pin, pin-off, eraser, rotate-ccw, arrow-up-down, ban, copy, refresh-cw, database, trash-2, check, chevron-left, chevrons-left-right, plus, x, grip-vertical, image, film, file, table-2, cookie, hard-drive and bookmark. of these, check, chevron-left, clock, copy, plus, smartphone, type and x come from Feather, under the MIT license after the ISC one, which the lucide license lists them for.
 
 ```
 ISC License

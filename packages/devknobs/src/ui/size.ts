@@ -32,8 +32,8 @@ export function pageRoom(docked: boolean): number {
 /** How far an arrow key moves the strip, in px. */
 export const WIDTH_STEP = 16;
 
-/** How far the handle stands out of the panel, in px: its width less the pixel it sits over the panel. */
-export const HANDLE_REACH = 21;
+/** How far a closed panel's handle stands out of it, in px: its width less the pixel it sits over the panel. */
+export const HANDLE_REACH = 25;
 
 /** The widths the strip can set. */
 export interface Limits {

@@ -7,7 +7,6 @@ import type { KnobsState, KnobsStatePatch } from "../src/types";
 import { actionKey, runAction, type Store, stopAction } from "../src/ui/actions";
 import { BINDING_WORDS, BINDINGS, comboProblem, readKeys, resolveKeys } from "../src/ui/bindings";
 import { ACTIONS, type Action, availableActions, isActive, ROWS, type Row } from "../src/ui/catalog";
-import { keyChips } from "../src/ui/footer";
 import { comboText, defaultKeys, keyAction, type KeyLike, parseCombo } from "../src/ui/keys";
 import { isListed, isReset, listedOrder, removePatch, rowText } from "../src/ui/list";
 import { closePane, createPane, openPane, type Pane, type PaneView, paneView } from "../src/ui/pane";
@@ -218,16 +217,6 @@ describe("the storage action", () => {
     action().run();
     await settle();
     expect(paneView()).toBe(STORAGE_VIEW);
-  });
-
-  test("has no chip in the footer", () => {
-    expect(keyChips(defaultKeys(), true, true).map((chip) => chip.command)).toEqual([
-      "panel",
-      "search",
-      "grab",
-      "replay",
-      "reset",
-    ]);
   });
 });
 

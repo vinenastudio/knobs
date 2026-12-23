@@ -1,5 +1,15 @@
 # changelog
 
+## 0.7.10
+
+- the open panel has a header with the knobs logo and name, and an `×` at its top right that closes it, pinned or not. drag the header to move the panel. the handle shows only while the panel is closed, a little bigger and with the logo, so an open panel has no handle to click or shift-drag any more
+- while a row is dragged, a remove row shows under the list: drop the row on it to put its knobs back to their defaults and take it off the list. it takes the place of holding the row's `×`, which is gone. from the keys, delete or backspace on the row's six dots removes it
+- a changed row ends with a reset arrow in place of the `×`, which looked like the way to close the panel. a row at its default shows none, so its value lines up with the header's `×`
+- the footer has the pin and the gear alone. the shortcuts are in the settings, and so is the line that says which copy runs the panel, at the end. every key works as before
+- in a short window the settings scroll in the panel. they used to run over the footer and out of the panel
+- the lines between the parts of the panel go from edge to edge
+- the settings no longer have the crafted at Vinena link
+
 ## 0.7.9
 
 - folding and unfolding Samsung's foldables (Galaxy Z Fold 7, Galaxy Z Fold 8 and Galaxy Z Flip 8) draws the turning half's metallic side wall onto one canvas with a static face clip, so Chromium no longer drops compositor tiles or shows diagonal seams mid-fold, and the handover at open no longer dims the turning screen

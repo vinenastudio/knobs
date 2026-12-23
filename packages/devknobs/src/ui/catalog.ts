@@ -185,7 +185,7 @@ export interface Knob {
   shown?(state: KnobsState): boolean;
   /**
    * The value another knob brought, which stands in for the default while it
-   * does: such a value puts the knob off nothing, and its row's `×` puts it back.
+   * does: such a value puts the knob off nothing, and its row's reset puts it back.
    */
   base?(state: KnobsState): string | undefined;
   /** The list of colors of the user's own its swatches take, each one a value as its hex. */
@@ -252,7 +252,7 @@ export interface Action {
   run(): void;
   /** Whether a mode or a toggle is on. An action that is neither has none. */
   state?(): "on" | "off" | null;
-  /** Turn a mode off, as its row's `×` and reset all do. A toggle those leave alone has none. */
+  /** Turn a mode off, as its row's reset and reset all do. A toggle those leave alone has none. */
   off?(): void;
   /** Hear a mode go on or off, however it did. Returns the way to stop. */
   watch?(listener: () => void): () => void;
@@ -265,7 +265,7 @@ export interface Action {
    * out of sight.
    */
   value?(): string;
-  /** Put back what the action emulates, or let go of what it holds, as its row's `×` and reset all do. */
+  /** Put back what the action emulates, or let go of what it holds, as its row's reset and reset all do. */
   reset?(): void;
 }
 
@@ -319,7 +319,7 @@ export const ACTIONS: readonly Action[] = [
     },
     available: () => stage.inspect !== null,
     // Its row says the element the view holds, which keeps it listed as what a
-    // row emulates does, so its `×` and reset all let go of the element.
+    // row emulates does, so its reset and reset all let go of the element.
     value: () => (stage.inspect?.isOn() ? PICKING : (stage.inspector?.picked() ?? "")),
     reset: () => stage.inspector?.forget(),
   },
@@ -380,7 +380,7 @@ export const ACTIONS: readonly Action[] = [
     aliases: ["unpin", "dock", "undock", "sidebar", "column", "devtools"],
     icon: "pin",
     run: togglePin,
-    // No way off: the pin is place, so its row's `×` and reset all leave it be.
+    // No way off: the pin is place, so its row's reset and reset all leave it be.
     state: () => (engine.getState().panel.docked ? "on" : "off"),
   },
   {

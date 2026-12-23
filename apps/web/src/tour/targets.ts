@@ -31,8 +31,8 @@ const HOOKS = {
   frame: 'iframe[data-knobs-frame], iframe[data-devknobs-frame]',
   // The device's screen around that page, bars and all. No stable hook: a class.
   glass: '.glass',
-  // The footer's grab button.
-  grab: 'button[data-command="grab"]',
+  // Grab's row, where it is listed: its line turns grab on.
+  grab: '[data-row="grab"] .main',
   // Grab's overlay, on the page for as long as grab is on, in the document grab runs in.
   grabOverlay: 'div[data-knobs="grab"], div[data-devknobs="grab"]',
   // The handle on the window's edge, by the start of its aria-label.
@@ -112,13 +112,13 @@ export type Spot = {
 };
 
 export type Aim = {
-  /** What the caption never goes over, such as the panel and its handle where the target is outside them. */
+  /** What the caption never goes over, such as the panel where the target is outside it. */
   readonly avoid?: ReadonlyArray<Element>;
   /** No frame here, only the caption beside the target, such as while grab draws its own box. */
   readonly bare?: boolean;
   /**
    * The boxes the caption goes outside of, as one, where there is room: the phone around its
-   * screen, or the panel and its handle around a control in the panel.
+   * screen, or the panel around a control in it.
    */
   readonly beside?: ReadonlyArray<Element>;
   /** The box the target scrolls in, which it is cut to, such as an option's list. */
@@ -283,12 +283,9 @@ function atScreen(): Element | null {
   return shown(glass) ? glass : (root?.querySelector(HOOKS.frame) ?? null);
 }
 
-/**
- * The open panel's box and its handle's. A floating panel shows its handle while open too, on its
- * outer side, past the panel's own box; a pinned one shows none.
- */
+/** The open panel's box. It shows no handle while it is open. */
 function panelParts(root: ShadowRoot | null | undefined): ReadonlyArray<Element> {
-  return [root?.querySelector(HOOKS.panelBox), root?.querySelector(HOOKS.handle)].filter(shown);
+  return [root?.querySelector(HOOKS.panelBox)].filter(shown);
 }
 
 /** What a caption about the device keeps clear of: the phone it goes outside of, and the panel. */
@@ -297,7 +294,7 @@ function around(screen: Element): Pick<Aim, 'avoid' | 'beside'> {
   return { avoid: panelParts(panelRoot()), beside: [shown(mock) ? mock : screen] };
 }
 
-/** A caption about a control in the panel goes outside the panel and its handle. */
+/** A caption about a control in the panel goes outside the panel. */
 function besidePanel(root: ShadowRoot): Pick<Aim, 'avoid' | 'beside'> {
   const parts = panelParts(root);
   return { avoid: parts, beside: parts };
@@ -422,7 +419,13 @@ function inPanel(stop: StopId, knobs: Knobs, root: ShadowRoot): Aim {
   const state = knobs.getState();
   const phone = knobs.PRESETS.device.find(({ id }) => id === state.device)?.kind === 'phone';
   if (stop === 'grab') {
-    return { clip: null, el: shownOr(root.querySelector(HOOKS.grab)), say: 'grab' };
+    // Grab has its key, which the caption shows, and a row only once it is added.
+    const row = root.querySelector(HOOKS.grab);
+    return {
+      clip: null,
+      el: shown(row) ? row : shownOr(root.querySelector(HOOKS.panelBox)),
+      say: 'grab',
+    };
   }
   if (stop === 'iphone') {
     return atDevice(root, knobs, IPHONE, 'iphone');

@@ -2,16 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_STATE, PANEL_START } from "../src/engine/store";
 import { apply, reset } from "../src/engine/time";
 import { resolveKeys } from "../src/ui/bindings";
-import { keyChips, overflowBadge } from "../src/ui/footer";
+import { overflowBadge } from "../src/ui/footer";
 import { defaultKeys } from "../src/ui/keys";
 import { HOST_STYLE, wallInput } from "../src/ui/panel";
 import {
   type Anchor,
-  cornerAt,
   dockedHandle,
   otherSide,
   dragDocked,
-  dragTarget,
   dragTo,
   FLING,
   FLING_LEAN,
@@ -73,72 +71,6 @@ describe("tipAt", () => {
   });
 });
 
-describe("keyChips", () => {
-  test("the panel, search, grab, replay and reset, most used first", () => {
-    expect(keyChips(defaultKeys(), true, true)).toEqual([
-      { command: "panel", key: "⇧K", word: "panel" },
-      { command: "search", key: "/", word: "search" },
-      { command: "grab", key: "⇧G", word: "grab" },
-      { command: "replay", key: "⇧R", word: "replay animations" },
-      { command: "reset", key: "⇧⌫", word: "reset" },
-    ]);
-  });
-
-  test("the keys the mount set, and the keys off a mac", () => {
-    expect(keyChips(defaultKeys(), true, false).map((chip) => chip.key)).toEqual([
-      "Shift K",
-      "/",
-      "Shift G",
-      "Shift R",
-      "Shift Backspace",
-    ]);
-    const mounted = defaultKeys({ hotkey: "d", grabKey: "ctrl+c" });
-    expect(keyChips(mounted, true, false).map((chip) => chip.key)).toEqual([
-      "Shift D",
-      "/",
-      "Ctrl C",
-      "Shift R",
-      "Shift Backspace",
-    ]);
-  });
-
-  test("the keys the user set, over the mount's", () => {
-    const keys = resolveKeys(defaultKeys({ hotkey: "d" }), { panel: "alt+k", grab: "shift+x" });
-    expect(keyChips(keys, true, true).map((chip) => chip.key)).toEqual([
-      "⌥K",
-      "/",
-      "⇧X",
-      "⇧R",
-      "⇧⌫",
-    ]);
-    expect(keyChips(keys, true, false)[0]?.key).toBe("Alt K");
-  });
-
-  test("no grab chip with no grab", () => {
-    expect(keyChips(defaultKeys(), false, true).map((chip) => chip.command)).toEqual([
-      "panel",
-      "search",
-      "replay",
-      "reset",
-    ]);
-  });
-});
-
-describe("dragTarget", () => {
-  test("a plain drag moves the open panel with its handle", () => {
-    expect(dragTarget(false, true)).toBe("panel");
-  });
-
-  test("a shift drag moves the handle alone", () => {
-    expect(dragTarget(true, true)).toBe("handle");
-  });
-
-  test("a closed panel has only the handle to move", () => {
-    expect(dragTarget(false, false)).toBe("handle");
-    expect(dragTarget(true, false)).toBe("handle");
-  });
-});
-
 /** A window 800 tall with a panel 300 tall: the panel's top runs from 8 to 492. */
 const ROOM: Room = { view: 800, panel: 300, handle: 64 };
 const LAST = ROOM.view - PANEL_GAP - ROOM.panel;
@@ -171,54 +103,32 @@ describe("snap", () => {
   });
 });
 
-describe("a plain drag", () => {
+describe("an open panel's drag", () => {
   const from = at(140, 100);
 
   test("moves the panel and carries the handle along", () => {
-    expect(dragTo("panel", true, 300, from, ROOM)).toEqual(at(340, 300));
+    expect(dragTo("panel", 300, from, ROOM)).toEqual(at(340, 300));
   });
 
   test("snaps the panel flush with the window's top within SNAP", () => {
-    expect(dragTo("panel", true, PANEL_GAP + 12, from, ROOM)).toEqual(at(48, 8, "top"));
+    expect(dragTo("panel", PANEL_GAP + 12, from, ROOM)).toEqual(at(48, 8, "top"));
   });
 
   test("snaps the panel flush with the window's bottom within SNAP", () => {
-    const dropped = dragTo("panel", true, LAST - 15, from, ROOM);
+    const dropped = dragTo("panel", LAST - 15, from, ROOM);
     expect(dropped).toEqual(at(LAST + 40, LAST, "bottom"));
     expect(dropped.top + ROOM.panel).toBe(ROOM.view - PANEL_GAP);
   });
 
   test("keeps the whole panel inside the window", () => {
-    expect(dragTo("panel", true, -300, from, ROOM).top).toBe(PANEL_GAP);
-    expect(dragTo("panel", true, 2000, from, ROOM).top).toBe(LAST);
+    expect(dragTo("panel", -300, from, ROOM).top).toBe(PANEL_GAP);
+    expect(dragTo("panel", 2000, from, ROOM).top).toBe(LAST);
   });
 
   test("keeps a handle flush with a corner flush with it", () => {
-    expect(dragTo("panel", true, 480, at(100, 100, "none", "top"), ROOM)).toEqual(
+    expect(dragTo("panel", 480, at(100, 100, "none", "top"), ROOM)).toEqual(
       at(LAST, LAST, "bottom", "top"),
     );
-  });
-});
-
-describe("a shift drag", () => {
-  const from = at(200, 100);
-  const low = 100 + ROOM.panel - ROOM.handle;
-
-  test("slides the handle along the panel, which stays put", () => {
-    expect(dragTo("handle", true, 180, from, ROOM)).toEqual(at(180, 100));
-  });
-
-  test("snaps the handle flush with the panel's top corner within SNAP", () => {
-    expect(dragTo("handle", true, 115, from, ROOM)).toEqual(at(100, 100, "none", "top"));
-  });
-
-  test("snaps the handle flush with the panel's bottom corner within SNAP", () => {
-    expect(dragTo("handle", true, low - 10, from, ROOM)).toEqual(at(low, 100, "none", "bottom"));
-  });
-
-  test("keeps the handle along the panel's edge", () => {
-    expect(dragTo("handle", true, 0, from, ROOM).y).toBe(100);
-    expect(dragTo("handle", true, 2000, from, ROOM).y).toBe(low);
   });
 });
 
@@ -227,15 +137,15 @@ describe("a closed panel's drag", () => {
   const bottom = ROOM.view - PANEL_GAP - ROOM.handle;
 
   test("moves the handle, and the hidden panel with it", () => {
-    expect(dragTo("handle", false, 400, from, ROOM)).toEqual(at(400, 360));
+    expect(dragTo("handle", 400, from, ROOM)).toEqual(at(400, 360));
   });
 
   test("snaps the handle flush with the window's top, the panel opening under it", () => {
-    expect(dragTo("handle", false, 20, from, ROOM)).toEqual(at(8, 8, "top", "top"));
+    expect(dragTo("handle", 20, from, ROOM)).toEqual(at(8, 8, "top", "top"));
   });
 
   test("snaps the handle flush with the window's bottom, the panel opening over it", () => {
-    expect(dragTo("handle", false, bottom - 10, from, ROOM)).toEqual(
+    expect(dragTo("handle", bottom - 10, from, ROOM)).toEqual(
       at(bottom, LAST, "bottom", "bottom"),
     );
   });
@@ -291,8 +201,8 @@ describe("a fresh panel's place", () => {
 
   test("is where a drag of the closed handle down from the window's top leaves it", () => {
     expect(fresh).toEqual(at(PANEL_START, PANEL_START, "none", "top"));
-    expect(dragTo("handle", false, PANEL_START, at(8, 8, "top", "top"), tall)).toEqual(fresh);
-    expect(dragTo("handle", false, PANEL_START, at(16, 16), tall)).toEqual(fresh);
+    expect(dragTo("handle", PANEL_START, at(8, 8, "top", "top"), tall)).toEqual(fresh);
+    expect(dragTo("handle", PANEL_START, at(16, 16), tall)).toEqual(fresh);
   });
 
   test("stays put on a tall window, however the panel is held", () => {
@@ -318,27 +228,6 @@ describe("a fresh panel's place", () => {
     }
     expect(settle(fresh, short, "top")).toEqual(at(20, 20, "bottom", "top"));
     expect(settle(fresh, filled, "top").top).toBe(PANEL_GAP);
-  });
-});
-
-describe("cornerAt", () => {
-  const low = 100 + ROOM.panel - ROOM.handle;
-
-  test("names the corner a handle flush with the panel covers", () => {
-    expect(cornerAt(100, 100, ROOM)).toBe("top");
-    expect(cornerAt(low, 100, ROOM)).toBe("bottom");
-  });
-
-  test("says none for a handle between the corners, or one dragged off a closed panel", () => {
-    expect(cornerAt(140, 100, ROOM)).toBe("none");
-    expect(cornerAt(400, 100, ROOM)).toBe("none");
-  });
-
-  test("agrees with what a layout says", () => {
-    for (const place of [at(300, 300), at(LAST, LAST, "bottom"), at(140, 100), at(8, 8, "top")]) {
-      const laid = settle(place, ROOM);
-      expect(cornerAt(laid.y, laid.top, ROOM)).toBe(laid.tab);
-    }
   });
 });
 
@@ -390,10 +279,9 @@ describe("settle", () => {
     const laid: [Place, Room][] = [
       [settle(at(310, 300), ROOM), ROOM],
       [settle(at(340, 300), short), short],
-      [dragTo("panel", true, LAST - 15, at(140, 100), ROOM), ROOM],
-      [dragTo("handle", true, 115, at(200, 100), ROOM), ROOM],
-      [dragTo("handle", false, 400, at(140, 100), ROOM), ROOM],
-      [dragTo("handle", false, 20, at(140, 100), ROOM), ROOM],
+      [dragTo("panel", LAST - 15, at(140, 100), ROOM), ROOM],
+      [dragTo("handle", 400, at(140, 100), ROOM), ROOM],
+      [dragTo("handle", 20, at(140, 100), ROOM), ROOM],
     ];
     for (const [place, room] of laid) expect(settle(place, room)).toEqual(place);
   });

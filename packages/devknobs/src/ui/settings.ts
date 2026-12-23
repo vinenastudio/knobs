@@ -3,7 +3,7 @@ import type { GrabControl } from "../grab/control";
 import { PREFER_HINT, type PreferValue } from "../host";
 import { BINDING_WORDS, type LiveKeys, recordStep } from "./bindings";
 import { button, el, lay, mark, rowBox, rowButton, rowsLabel } from "./dom";
-import { BINDING_ICONS, brand, icon, type IconName, vinenaMark } from "./icons";
+import { BINDING_ICONS, brand, icon, type IconName } from "./icons";
 import { type Binding, comboLabel, comboSpoken, type Keys } from "./keys";
 import { viewHead } from "./pane";
 import type { LivePrefs } from "./prefs";
@@ -45,6 +45,8 @@ export interface SettingsContext {
   bindingsHere: readonly Binding[];
   /** The footer's control that opens and leaves the settings. */
   keysToggle: HTMLButtonElement;
+  /** Which copy runs the panel, and its version, where a host and the page can each run it. */
+  runtime: string | null;
   /** The live region that says why a key was not taken. */
   said: HTMLElement;
   tips: Tips;
@@ -173,18 +175,6 @@ export const REPO_URL = "https://github.com/vinenastudio/knobs";
 /** The row after send feedback: a link that opens the repo in a new tab. */
 export function githubRow(): HTMLElement {
   return rowBox({ main: outLink("main feedback", REPO_URL), glyph: brand("github"), title: "github" }).box;
-}
-
-/** The studio's site, as knobs.dev links to it, with the copy the link is in: the extension's or a page's. */
-export function vinenaUrl(host: boolean): string {
-  return `https://vinena.studio/?utm_source=knobs.dev&utm_medium=referral&utm_campaign=${host ? "extension" : "panel"}`;
-}
-
-/** The last line of the settings: the studio's credit, its words and its wordmark one link. */
-export function creditRow(host: boolean): HTMLElement {
-  const link = outLink("credit", vinenaUrl(host));
-  link.append(el("span", "", "crafted at"), vinenaMark());
-  return link;
 }
 
 /**
@@ -368,7 +358,8 @@ export function createSettings(context: SettingsContext): Settings {
     );
     keyViews.set(binding, { set, back });
   }
-  keysView.append(feedbackRow(), githubRow(), creditRow(context.host));
+  keysView.append(feedbackRow(), githubRow());
+  if (context.runtime) keysView.append(el("div", "runtime", context.runtime));
 
   /** The shortcuts show in place of the rows. */
   let editingKeys = false;

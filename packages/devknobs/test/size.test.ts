@@ -84,7 +84,7 @@ describe("widthIn", () => {
       const width = widthIn(400, view);
       expect(width).toBeGreaterThanOrEqual(WIDTH_MIN);
       expect(width).toBeLessThanOrEqual(WIDTH_MAX);
-      // 269 is the narrowest window the panel at its least and its handle fit, with the gap.
+      // 273 is the narrowest window the panel at its least and its handle fit, with the gap.
       if (view >= WIDTH_MIN + HANDLE_REACH + 8) {
         expect(width + HANDLE_REACH).toBeLessThanOrEqual(view - 8);
       }
@@ -353,7 +353,7 @@ describe("the width the panel takes", () => {
     const { sizer, prefs, sized } = rig();
     prefs.width = 340;
     sizer.size();
-    expect(sized).toEqual([{ glide: true, host: "361px" }]);
+    expect(sized).toEqual([{ glide: true, host: "365px" }]);
     sizer.size();
     sizer.size();
     expect(sized).toHaveLength(1);
@@ -383,7 +383,7 @@ describe("the width the panel takes", () => {
     state.open = true;
     sizer.size();
     expect(width()).toBe("340px");
-    expect(sized).toEqual([{ glide: true, host: "361px" }]);
+    expect(sized).toEqual([{ glide: true, host: "365px" }]);
   });
 });
 
@@ -391,7 +391,7 @@ describe("a narrow window", () => {
   test("shows a width kept wider at what fits, and leaves what is kept alone", () => {
     const { width, kept, prefs, host } = rig({ view: 700 }, { width: 680 });
     expect(width()).toBe("604px");
-    expect(host.style.width).toBe("625px");
+    expect(host.style.width).toBe("629px");
     expect(kept).toEqual([]);
     expect(prefs.width).toBe(680);
   });
@@ -402,7 +402,7 @@ describe("a narrow window", () => {
     state.view = 1440;
     sizer.fit();
     expect(widths).toEqual(["680px still", "680px"]);
-    expect(sized).toEqual([{ glide: false, host: "701px" }]);
+    expect(sized).toEqual([{ glide: false, host: "705px" }]);
     state.view = 500;
     sizer.fit();
     expect(widths.at(-1)).toBe("404px");
@@ -540,8 +540,8 @@ describe("the strip", () => {
     strip.fire("pointermove", { clientX: 900 });
     expect(widths).toEqual(["400px still", "400px", "440px still", "440px"]);
     expect(sized).toEqual([
-      { glide: false, host: "421px" },
-      { glide: false, host: "461px" },
+      { glide: false, host: "425px" },
+      { glide: false, host: "465px" },
     ]);
     expect(kept).toEqual([]);
     strip.fire("pointerup", { clientX: 900 });
@@ -637,7 +637,7 @@ describe("the strip", () => {
   test("the keys glide the panel, which the frame follows", () => {
     const { strip, sized } = rig();
     strip.fire("keydown", { key: "ArrowLeft" });
-    expect(sized).toEqual([{ glide: true, host: "277px" }]);
+    expect(sized).toEqual([{ glide: true, host: "281px" }]);
   });
 
   test("leaves every other key, and one with a modifier, to the panel", () => {

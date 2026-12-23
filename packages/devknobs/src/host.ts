@@ -100,7 +100,7 @@ export type HostBuild = "store" | "local";
 /** A host's rank, on the host slot, so that where two hosts meet on a page, one holds it. */
 export interface HostRank {
   build: HostBuild;
-  /** Its version as its footer names it, such as `0.5.1` or `0.5.1 · local ios26-preview (9e966ae)`. */
+  /** Its version as its settings name it, such as `0.5.1` or `0.5.1 · local ios26-preview (9e966ae)`. */
   version: string;
 }
 
@@ -136,7 +136,7 @@ export function outranks(a: HostRank, b: HostRank | null): boolean {
   return a.version > b.version;
 }
 
-/** What a host's footer says of a host that stood down for it, such as `store extension stood down`. */
+/** What a host's settings say of a host that stood down for it, such as `store extension stood down`. */
 export function stoodDownNote(other: HostRank | null): string {
   return `${other?.build ?? "older"} extension stood down`;
 }

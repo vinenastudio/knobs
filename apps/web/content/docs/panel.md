@@ -3,19 +3,20 @@ title: the panel
 meta_title: The knobs panel: open, move, search and pin your knobs
 description: Open the knobs panel with Shift K, move it along the window edge, search every knob by name or value, pin the ones you use, and change its shortcuts.
 order: 2
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 ## open and move it
 
 the panel starts closed, as a handle on the right edge of the window. click it or press `⇧K` to open it. it stays open across reloads.
 
-- drag the handle to move the panel along the edge, or past the middle to the other side.
+- the `×` at the top right closes it, and so does `⇧K`. the handle shows only while the panel is closed.
+- drag the handle, or the top of the open panel, to move it along the edge, or past the middle to the other side.
 - drag the panel's inner edge to change its width, from 240px to 720px, or less in a narrow window. it starts at 320px, and a double click on the edge puts it back.
 
 ## rows and search
 
-the panel lists the knobs that are off their default, one row each. click a row to open its editor, `×` puts it back to its default, and holding `×` for a second takes the row off. drag a row by its six dots to move it.
+the panel lists the knobs that are off their default, one row each. click a row to open its editor, `↩` shows on the knobs you changed, and puts one back to its default. drag a row by its six dots to move it, or onto `remove` under the rows to take it off.
 
 the add knob button opens a search. type `dark`, `390`, `+2d`, `tokyo` or `offline`, and enter sets the first result.
 

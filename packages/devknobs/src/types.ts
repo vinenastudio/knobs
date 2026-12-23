@@ -206,7 +206,7 @@ export interface PanelValue {
   realPhone: boolean;
   /**
    * Ids of the rows set from the panel. Each stays in the list, back at its
-   * default too, until a hold on its `×` takes it off. Reset all lists the default rows
+   * default too, until it is removed. Reset all lists the default rows
    * again.
    */
   pinned: string[];

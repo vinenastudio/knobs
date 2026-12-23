@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { LiveKeys } from "../src/ui/bindings";
-import { resolveKeys } from "../src/ui/bindings";
-import { createFooter, FRESH_NOTE, keyChips, runtimeLabel } from "../src/ui/footer";
-import { defaultKeys } from "../src/ui/keys";
+import { createFooter, FRESH_NOTE, runtimeLabel } from "../src/ui/footer";
 
 /** An element, as far as the footer builds one. */
 class FakeNode {
@@ -31,15 +28,6 @@ function fake(node: unknown): FakeNode {
   return node;
 }
 
-const keys: LiveKeys = {
-  get: () => defaultKeys(),
-  custom: () => false,
-  set: () => {},
-  subscribe: () => () => {},
-  recording: false,
-  destroy: () => {},
-};
-
 /** A page at this address query, with a document the footer can build in. */
 function page(search: string): void {
   Object.defineProperty(globalThis, "window", {
@@ -54,7 +42,7 @@ function page(search: string): void {
 
 /** The class of each node in the footer, in order. */
 function parts(): string[] {
-  return Array.from(createFooter(keys, null, true).foot.children, (node) => node.className);
+  return Array.from(createFooter().foot.children, (node) => node.className);
 }
 
 afterEach(() => {
@@ -63,9 +51,9 @@ afterEach(() => {
 });
 
 describe("createFooter", () => {
-  test("says fresh mode is on, between the badge and the keys", () => {
+  test("says fresh mode is on, between the badge and the controls", () => {
     page("?devknobs=fresh");
-    const footer = createFooter(keys, null, true);
+    const footer = createFooter();
     expect(parts()).toEqual(["badge", "fresh-note", "meta"]);
     expect(footer.foot.children[1]?.textContent).toBe(FRESH_NOTE);
   });
@@ -84,48 +72,25 @@ describe("the copy that runs the panel", () => {
       "extension 0.5.1 · local ios26-preview (9e966ae)",
     );
   });
-
-  test("shows between the badge and the keys where a host gives the choice, and nowhere else", () => {
-    page("");
-    const footer = createFooter(keys, null, true, null, "page 0.5.1-local.1");
-    expect(Array.from(footer.foot.children, (node) => fake(node).className)).toEqual(["badge", "runtime", "meta"]);
-    expect(fake(footer.foot.children[1]).textContent).toBe("page 0.5.1-local.1");
-    expect(parts()).toEqual(["badge", "meta"]);
-  });
-});
-
-describe("keyChips", () => {
-  test("a binding with no key keeps its hint, with no key on it", () => {
-    // Reset's default went to grab, so reset has none.
-    const keys = resolveKeys(defaultKeys(), { grab: "shift+backspace" });
-    expect(keys.reset).toBeNull();
-    expect(keyChips(keys, true, true).map((chip) => [chip.command, chip.key])).toEqual([
-      ["panel", "⇧K"],
-      ["search", "/"],
-      ["grab", "⇧⌫"],
-      ["replay", "⇧R"],
-      ["reset", ""],
-    ]);
-  });
 });
 
 describe("the pin control", () => {
   /** How many shapes the control's icon has: lucide's pin has two, its pin-off four. */
   const shapes = (pin: FakeNode) => fake(pin.children[0]).children.length;
 
-  test("sits before the settings, at the end of the keys, an icon alone", () => {
+  test("sits before the settings, an icon alone", () => {
     page("");
-    const footer = createFooter(keys, null, true);
+    const footer = createFooter();
     const meta = fake(fake(footer.foot).children.at(-1));
     expect(meta.children.slice(-2)).toEqual([fake(footer.pin), fake(footer.keysToggle)]);
-    expect(footer.pin.className).toBe("hint pin-toggle");
+    expect(footer.pin.className).toBe("foot-button pin-toggle");
     expect(fake(footer.pin).textContent).toBe("");
     expect(fake(footer.pin).children).toHaveLength(1);
   });
 
   test("starts unpressed, and says pin to the side", () => {
     page("");
-    const pin = fake(createFooter(keys, null, true).pin);
+    const pin = fake(createFooter().pin);
     expect(pin.attributes.get("aria-pressed")).toBe("false");
     expect(pin.attributes.get("aria-label")).toBe("pin to the side");
     expect(shapes(pin)).toBe(2);
@@ -133,7 +98,7 @@ describe("the pin control", () => {
 
   test("is pressed while the panel is pinned, and says unpin, with the other icon", () => {
     page("");
-    const footer = createFooter(keys, null, true);
+    const footer = createFooter();
     const pin = fake(footer.pin);
     footer.drawPin(true);
     expect(pin.attributes.get("aria-pressed")).toBe("true");
@@ -148,7 +113,7 @@ describe("the pin control", () => {
 
   test("draws its icon once for a state it already shows", () => {
     page("");
-    const footer = createFooter(keys, null, true);
+    const footer = createFooter();
     footer.drawPin(true);
     const icon = fake(footer.pin).children[0];
     footer.drawPin(true);
@@ -156,14 +121,14 @@ describe("the pin control", () => {
   });
 });
 
-describe("a pinned panel's controls", () => {
-  test("show only while the panel is pinned", () => {
+describe("the control that takes a pinned panel across", () => {
+  test("shows only while the panel is pinned", () => {
     page("");
-    const footer = createFooter(keys, null, true);
-    expect([footer.flip.hidden, footer.collapse.hidden]).toEqual([true, true]);
+    const footer = createFooter();
+    expect(footer.flip.hidden).toBe(true);
     footer.drawPin(true);
-    expect([footer.flip.hidden, footer.collapse.hidden]).toEqual([false, false]);
+    expect(footer.flip.hidden).toBe(false);
     footer.drawPin(false);
-    expect([footer.flip.hidden, footer.collapse.hidden]).toEqual([true, true]);
+    expect(footer.flip.hidden).toBe(true);
   });
 });

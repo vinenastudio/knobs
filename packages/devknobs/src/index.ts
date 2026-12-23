@@ -148,7 +148,7 @@ export interface MountOptions extends engine.EngineOptions {
   host?: boolean;
   /**
    * For a host: who runs the panel where the page mounts its own copy, its
-   * choice in the panel's settings and the footer naming the copy that runs.
+   * choice in the panel's settings and its last line naming the copy that runs.
    * With `page`, a copy the page mounts takes the page from this one, now or
    * once `setPrefer` says so, and this one does not take it back.
    */
@@ -210,7 +210,7 @@ let deferred: MountOptions | null = null;
  * page's next mount of it, such as a remount on a hot update, until it defers to a host again.
  */
 let handedPrefer: PreferSetting | null = null;
-/** The host that stood down for this one on this page load, for the footer: its rank, null for an older host. */
+/** The host that stood down for this one on this page load, for the settings: its rank, null for an older host. */
 let beaten: { other: HostRank | null } | null = null;
 
 /**
@@ -302,7 +302,7 @@ function attach(options: MountOptions): void {
   });
 }
 
-/** The preference's row in the settings and the footer's name for this copy, where there is a preference. */
+/** The preference's row in the settings and their name for this copy, where there is a preference. */
 function panelPrefer(options: MountOptions): PanelPrefer | undefined {
   const setting = options.prefer;
   if (!setting) return undefined;
@@ -338,7 +338,7 @@ function standDown(options: MountOptions, holder: Host): void {
   if (options.build) holder.outranked?.(rankFor(options.build));
 }
 
-/** A host stood down for this one: the footer names it. */
+/** A host stood down for this one: the settings name it. */
 function outranked(other: object): void {
   beaten = { other: rankOf({ rank: other }) };
   if (!mounted || !panel) return;
