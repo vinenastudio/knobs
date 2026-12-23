@@ -1,6 +1,6 @@
 # changelog
 
-## 0.8.0
+## 0.7.10
 
 - the open panel has a header with the knobs logo and name, and an `×` at its top right that closes it, pinned or not. drag the header to move the panel. the handle shows only while the panel is closed, a little bigger and with the logo, so an open panel has no handle to click or shift-drag any more
 - while a row is dragged, a remove row shows under the list: drop the row on it to put its knobs back to their defaults and take it off the list
